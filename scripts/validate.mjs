@@ -18,6 +18,7 @@ const required = [
   'specs/019-scales-segments-interop.md',
   'specs/020-gesture-controller.md',
   'specs/021-styling-classes-and-filter.md',
+  'specs/022-toolbar-contract.md',
   '.github/workflows/ci.yml',
   '.github/workflows/publish.yml',
   'src/core.mjs',
@@ -27,11 +28,13 @@ const required = [
   'src/interop.mjs',
   'src/controller.mjs',
   'src/classes.mjs',
+  'src/toolbar.mjs',
   'src/styles.css',
   'src/index.d.ts',
   'src/interop.d.ts',
   'src/controller.d.ts',
   'src/classes.d.ts',
+  'src/toolbar.d.ts',
   'scripts/build.mjs',
   'scripts/build-demo.mjs',
   'test/core.test.mjs',
@@ -45,7 +48,7 @@ for (const relative of required) {
 
 const pkg = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8'))
 if (pkg.name !== '@zelyro/gantt') throw new Error('Unexpected package name')
-if (pkg.version !== '0.7.2') throw new Error('Package version must be 0.7.2')
+if (pkg.version !== '0.8.0') throw new Error('Package version must be 0.8.0')
 const deps = Object.keys(pkg.dependencies ?? {})
 const thirdPartyDeps = deps.filter((name) => !name.startsWith('@zelyro/'))
 if (thirdPartyDeps.length > 0) {
@@ -125,6 +128,7 @@ const expectedClassExports = [
   'getDeadlineClassName',
   'getConstraintClassName',
   'getFilterButtonClassName',
+  'getToolbarButtonClassName',
 ]
 for (const name of expectedClassExports) {
   if (!classesDts.includes(`export function ${name}(`)) {
@@ -135,3 +139,17 @@ if (!classesDts.includes('export const GANTT_CLASSES')) {
   throw new Error('Missing GANTT_CLASSES declaration')
 }
 console.log(`Validated ${pkg.name}/classes (${expectedClassExports.length} declared fn exports + GANTT_CLASSES)`)
+
+const toolbarDts = await readFile(resolve(root, 'src/toolbar.d.ts'), 'utf8')
+const expectedToolbarExports = [
+  'createDefaultToolbarItems',
+  'getToolbarState',
+  'getToolbarItemAriaProps',
+  'executeToolbarAction',
+]
+for (const name of expectedToolbarExports) {
+  if (!toolbarDts.includes(`export function ${name}(`)) {
+    throw new Error(`Missing TypeScript declaration for toolbar export: ${name}`)
+  }
+}
+console.log(`Validated ${pkg.name}/toolbar (${expectedToolbarExports.length} declared fn exports)`)

@@ -36,6 +36,17 @@ import {
   getConstraintClassName,
   getFilterButtonClassName,
 } from './classes.mjs'
+import {
+  getToolbarState,
+  executeToolbarAction,
+} from './toolbar.mjs'
+import {
+  exportToCsv,
+  parseCsvTasks,
+  exportToMspXml,
+  parseMspXml,
+  migrateDocument,
+} from './interop.mjs'
 
 const DAY = 86_400_000
 const ROW_H = 40
@@ -255,6 +266,40 @@ function getTaskFieldValue(task, field, doc, wbsCodes) {
     default:
       return task.name ?? ''
   }
+}
+
+const DEMO_ZOOM_LEVELS = ['day', 'week', 'month', 'quarter']
+
+function syncToolbar() {
+  const tbState = getToolbarState(store, {
+    selectedTaskId,
+    zoom,
+    zoomLevels: DEMO_ZOOM_LEVELS,
+    showCritical,
+    skipWeekends,
+    showBaseline,
+    filterActive: hasActiveFilter(filterAst),
+  })
+  const map = {
+    btnUndo: 'undo',
+    btnRedo: 'redo',
+    btnTbDelete: 'delete-task',
+    btnTbUp: 'move-up',
+    btnTbDown: 'move-down',
+    btnTbOutdent: 'outdent',
+    btnTbIndent: 'indent',
+    btnExpandAll: 'expand-all',
+    btnCollapseAll: 'collapse-all',
+    btnZoomOut: 'zoom-out',
+    btnZoomIn: 'zoom-in',
+  }
+  for (const [elId, key] of Object.entries(map)) {
+    const el = $(elId)
+    if (el) el.disabled = Boolean(tbState.disabled[key])
+  }
+  $('btnTbFilter').classList.toggle('zg-toolbar-btn--active', tbState.active.filter)
+  $('btnTbFilter').classList.toggle('active', tbState.active.filter)
+  document.querySelectorAll('[data-zoom]').forEach((b) => b.classList.toggle('active', b.dataset.zoom === zoom))
 }
 
 function renderAll() {
@@ -573,6 +618,7 @@ function renderAll() {
   })
 
   renderInspector(doc, analysis, resourceLoad, wbsCodes)
+  syncToolbar()
 }
 
 function renderInspector(doc, analysis, resourceLoad, wbsCodes) {
@@ -1016,24 +1062,161 @@ $('btnBaseline').onclick = () => {
   showBaseline = !showBaseline
   $('btnBaseline').classList.toggle('active', showBaseline)
   $('btnBaseline').setAttribute('aria-pressed', String(showBaseline))
-  $('btnBaseline').textContent = showBaseline ? 'Show' : 'Hidden'
   renderAll()
 }
 
 $('btnSaveBaseline').onclick = () => {
-  const snapped = captureBaseline(store.getSnapshot().document)
-  const cmds = snapped.tasks
-    .filter((t) => Number.isFinite(t.baselineStart) && Number.isFinite(t.baselineEnd))
-    .map((t) => ({
-      type: 'task.update',
-      taskId: t.id,
-      patch: { baselineStart: t.baselineStart, baselineEnd: t.baselineEnd },
-    }))
-  if (!cmds.length) return
-  commitCommand({ type: 'batch', commands: cmds }, 'Captured baseline for ' + cmds.length + ' task(s)')
+  const res = executeToolbarAction('baseline-capture', { store, captureBaseline })
+  if (!res.accepted) return
+  syncUndoButtons()
+  showToast('Captured baseline for ' + res.changed + ' task(s)')
   if (!showBaseline) $('btnBaseline').click()
   else renderAll()
 }
+
+const runTbAction = (actionId, okMsg) => {
+  const res = executeToolbarAction(actionId, {
+    store,
+    selectedTaskId,
+    calendar: calendar(),
+    zoomLevels: DEMO_ZOOM_LEVELS,
+    currentZoom: zoom,
+    scheduleDocument,
+    captureBaseline,
+    onExpandParent: (pid) => expanded.add(pid),
+  })
+  if (res.expanded) {
+    expanded = res.expanded
+    renderAll()
+    return
+  }
+  if (res.zoom) {
+    zoom = res.zoom
+    renderAll()
+    return
+  }
+  syncUndoButtons()
+  if (res.accepted) {
+    if (actionId === 'delete-task') {
+      selectedTaskId = store.getSnapshot().document.tasks[0]?.id ?? null
+    }
+    if (okMsg) showToast(okMsg)
+    renderAll()
+  }
+}
+
+$('btnTbDelete').onclick = () => runTbAction('delete-task', 'Deleted task')
+$('btnTbUp').onclick = () => runTbAction('move-up', 'Moved up')
+$('btnTbDown').onclick = () => runTbAction('move-down', 'Moved down')
+$('btnTbOutdent').onclick = () => runTbAction('outdent', 'Outdented task')
+$('btnTbIndent').onclick = () => runTbAction('indent', 'Indented task')
+$('btnExpandAll').onclick = () => runTbAction('expand-all')
+$('btnCollapseAll').onclick = () => runTbAction('collapse-all')
+$('btnZoomIn').onclick = () => runTbAction('zoom-in')
+$('btnZoomOut').onclick = () => runTbAction('zoom-out')
+$('btnFit').onclick = () => {
+  $('timelineScroll').scrollTo({ left: 0, behavior: 'smooth' })
+  showToast('Fit to project start')
+}
+$('btnToday').onclick = () => {
+  const doc = store.getSnapshot().document
+  const scale = getScale()
+  const rawRange = datedTaskRange(doc)
+  const padDays = zoom === 'day' ? 3 : zoom === 'week' ? 7 : zoom === 'quarter' ? 45 : 15
+  const start = rawRange.start - padDays * DAY
+  const x = distanceInPixels(start, d('2025-01-16'), scale)
+  $('timelineScroll').scrollTo({ left: Math.max(0, x - 200), behavior: 'smooth' })
+}
+$('btnTbFilter').onclick = (e) => {
+  e.stopPropagation()
+  if (window.innerWidth <= 720) {
+    $('treePane').classList.add('drawer-open')
+    $('drawerBackdrop').classList.add('open')
+  }
+  $('btnColFilter').click()
+}
+
+// Import (JSON / CSV / MS Project XML via @zelyro/gantt/interop)
+$('btnImport').onclick = () => $('importFileInput').click()
+$('importFileInput').onchange = async (e) => {
+  const file = e.target.files?.[0]
+  e.target.value = ''
+  if (!file) return
+  try {
+    const text = await file.text()
+    let nextDoc
+    if (file.name.endsWith('.csv')) nextDoc = parseCsvTasks(text, { projectName: file.name })
+    else if (file.name.endsWith('.xml')) nextDoc = parseMspXml(text, { projectName: file.name })
+    else nextDoc = migrateDocument(JSON.parse(text))
+    store = createGanttStore(nextDoc)
+    expanded = new Set(nextDoc.tasks.filter((t) => t.kind === 'summary').map((t) => t.id))
+    selectedTaskId = nextDoc.tasks[0]?.id ?? null
+    controller = createControllerForStore()
+    syncUndoButtons()
+    showToast('Imported ' + nextDoc.tasks.length + ' task(s) from ' + file.name)
+    renderAll()
+  } catch (err) {
+    showToast('Import failed: ' + (err?.message || 'Invalid file'))
+  }
+}
+
+// Export dropdown menu (JSON / CSV / MS Project XML)
+const exportMenu = $('exportMenu')
+const closeExportMenu = () => {
+  exportMenu.classList.remove('open')
+  $('btnExportMenu').setAttribute('aria-expanded', 'false')
+}
+$('btnExportMenu').onclick = (e) => {
+  e.stopPropagation()
+  const willOpen = !exportMenu.classList.contains('open')
+  if (willOpen) {
+    const rect = $('btnExportMenu').getBoundingClientRect()
+    exportMenu.style.top = (rect.bottom + 4) + 'px'
+    exportMenu.style.left = Math.max(8, Math.min(window.innerWidth - 180, rect.right - 168)) + 'px'
+    exportMenu.classList.add('open')
+    $('btnExportMenu').setAttribute('aria-expanded', 'true')
+  } else {
+    closeExportMenu()
+  }
+}
+exportMenu.querySelectorAll('[data-export]').forEach((btn) => {
+  btn.onclick = () => {
+    const fmt = btn.dataset.export
+    const doc = store.getSnapshot().document
+    let content = ''
+    let mime = 'application/json'
+    let ext = 'json'
+    if (fmt === 'csv') {
+      content = exportToCsv(doc)
+      mime = 'text/csv'
+      ext = 'csv'
+    } else if (fmt === 'xml') {
+      content = exportToMspXml(doc)
+      mime = 'application/xml'
+      ext = 'xml'
+    } else {
+      content = JSON.stringify(doc, null, 2)
+    }
+    const url = URL.createObjectURL(new Blob([content], { type: mime }))
+    const a = document.createElement('a')
+    a.href = url
+    a.download = 'zelyro-gantt-document.' + ext
+    a.click()
+    URL.revokeObjectURL(url)
+    closeExportMenu()
+    showToast('Exported ' + ext.toUpperCase())
+  }
+})
+document.addEventListener('click', (e) => {
+  if (exportMenu.classList.contains('open') && !exportMenu.contains(e.target) && !$('btnExportMenu').contains(e.target)) {
+    closeExportMenu()
+  }
+})
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && exportMenu.classList.contains('open')) {
+    closeExportMenu()
+  }
+})
 
 $('btnAutoSchedule').onclick = () => {
   const doc = store.getSnapshot().document
@@ -1074,17 +1257,6 @@ $('btnRedo').onclick = () => {
     showToast('Redid action')
     renderAll()
   }
-}
-
-$('btnExport').onclick = () => {
-  const json = JSON.stringify(store.getSnapshot().document, null, 2)
-  const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }))
-  const a = document.createElement('a')
-  a.href = url
-  a.download = 'zelyro-gantt-document.json'
-  a.click()
-  URL.revokeObjectURL(url)
-  showToast('Exported JSON')
 }
 
 $('btnReset').onclick = () => {

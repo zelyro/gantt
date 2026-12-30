@@ -10,6 +10,8 @@ const distMjs = path.resolve(root, 'dist/index.mjs')
 const distCtrlMjs = path.resolve(root, 'dist/controller.mjs')
 const distFilterMjs = path.resolve(root, 'node_modules/@zelyro/filter/dist/index.mjs')
 const distClassesMjs = path.resolve(root, 'dist/classes.mjs')
+const distToolbarMjs = path.resolve(root, 'dist/toolbar.mjs')
+const distInteropMjs = path.resolve(root, 'dist/interop.mjs')
 const demoDir = path.resolve(root, 'demo')
 const pkg = JSON.parse(await fs.readFile(path.resolve(root, 'package.json'), 'utf8'))
 
@@ -44,6 +46,13 @@ const iconArrowLeft = loadIcon('arrow-left', { size: 13, strokeWidth: 2 })
 const iconArrowRight = loadIcon('arrow-right', { size: 13, strokeWidth: 2 })
 const iconUsers = loadIcon('users', { size: 12, strokeWidth: 1.9 })
 const iconFilter = loadIcon('filter', { size: 13, strokeWidth: 1.9 })
+const iconMinus = loadIcon('minus', { size: 13, strokeWidth: 2 })
+const iconUpload = loadIcon('upload', { size: 13, strokeWidth: 1.9 })
+const iconFileJson = loadIcon('file-json', { size: 13, strokeWidth: 1.8 })
+const iconFileCsv = loadIcon('file-csv', { size: 13, strokeWidth: 1.8 })
+const iconFileXml = loadIcon('file-xml', { size: 13, strokeWidth: 1.8 })
+const iconExpandAll = loadIcon('chevron-down', { size: 13, strokeWidth: 2 })
+const iconCollapseAll = loadIcon('chevron-up', { size: 13, strokeWidth: 2 })
 
 const brandMarkInner = `<defs>
     <linearGradient id="z-bg" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
@@ -1169,6 +1178,102 @@ body {
 }
 .btn-danger:hover:not(:disabled) { background: rgba(251, 113, 133, 0.25); color: var(--critical); }
 
+/* Dedicated Gantt Toolbar */
+.gantt-toolbar {
+  flex-shrink: 0;
+  min-height: 40px;
+  padding: 5px 10px;
+  background: var(--surface-low);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  overflow-y: visible;
+  position: relative;
+  z-index: 25;
+  scrollbar-width: thin;
+}
+.tb-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+.tb-div {
+  width: 1px;
+  height: 18px;
+  background: var(--border);
+  margin: 0 2px;
+  flex-shrink: 0;
+}
+.tb-btn {
+  height: 27px;
+  padding: 0 6px;
+  font-size: 11px;
+  border-radius: 6px;
+  gap: 4px;
+}
+.tb-icon {
+  width: 26px;
+  padding: 0;
+  justify-content: center;
+}
+.gantt-toolbar .seg {
+  height: 27px;
+  padding: 2px;
+  gap: 1px;
+}
+.gantt-toolbar .seg button {
+  height: 23px;
+  padding: 0 6px;
+  font-size: 11px;
+}
+.tb-export-wrap {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+.tb-menu {
+  position: fixed;
+  min-width: 168px;
+  background: var(--surface-low);
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  padding: 5px;
+  box-shadow: var(--shadow);
+  display: none;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 70;
+}
+.tb-menu.open { display: flex; }
+.tb-menu button {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 7px 9px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  text-align: left;
+}
+.tb-menu button:hover {
+  background: var(--surface-high);
+  color: var(--text);
+}
+.tb-btn-danger:hover:not(:disabled) {
+  color: var(--critical);
+  background: var(--critical-soft);
+  border-color: rgba(251, 113, 133, 0.35);
+}
+
 /* Modal */
 .modal-backdrop {
   position: fixed;
@@ -1221,9 +1326,19 @@ body {
     min-height: 54px;
     padding: 8px 12px;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: 6px 8px;
+  }
+  .topbar .stats {
+    order: 3;
+    flex: 1 0 100% !important;
+    justify-content: flex-start !important;
+    padding: 2px 0 0 !important;
+    gap: 12px;
+    border-top: 1px solid var(--border);
+    padding-top: 6px !important;
   }
   .toolbar-group {
+    margin-left: auto;
     flex-wrap: wrap;
     max-width: 100%;
     gap: 5px;
@@ -1238,11 +1353,17 @@ body {
     width: min(340px, 92vw);
     z-index: 50;
     box-shadow: var(--shadow);
-    transform: translateX(100%);
-    transition: transform 180ms ease;
+    transform: translateX(105%);
+    visibility: hidden;
+    pointer-events: none;
+    transition: transform 180ms ease, visibility 180ms ease;
     display: flex;
   }
-  .inspector.drawer-open { transform: translateX(0); }
+  .inspector.drawer-open {
+    transform: translateX(0);
+    visibility: visible;
+    pointer-events: auto;
+  }
   .inspector .drawer-close { display: inline-flex; }
   .hint { display: none; }
 }
@@ -1257,11 +1378,17 @@ body {
     width: min(300px, 88vw);
     z-index: 50;
     box-shadow: var(--shadow);
-    transform: translateX(-100%);
-    transition: transform 180ms ease;
+    transform: translateX(-105%);
+    visibility: hidden;
+    pointer-events: none;
+    transition: transform 180ms ease, visibility 180ms ease;
     display: flex;
   }
-  .tree-pane.drawer-open { transform: translateX(0); }
+  .tree-pane.drawer-open {
+    transform: translateX(0);
+    visibility: visible;
+    pointer-events: auto;
+  }
   .tree-pane .drawer-close { display: inline-flex; }
   .status-strip { padding: 6px 10px; gap: 6px; }
   .legend-chip { display: none; }
@@ -1288,58 +1415,84 @@ const indexHtml = `<!DOCTYPE html>
 <body>
   <header class="topbar">
     <a class="brand" href="/">
-      <svg width="28" height="28" viewBox="0 0 32 32" fill="none" aria-hidden="true">${brandMarkInner}</svg>
+      <svg width="26" height="26" viewBox="0 0 32 32" fill="none" aria-hidden="true">${brandMarkInner}</svg>
       <span>zelyro <span class="brand-sep">/</span> gantt</span>
       <span class="ver mono">v${pkg.version}</span>
     </a>
 
+    <div class="stats" id="statsBar" style="flex:1;justify-content:center;padding:0 8px"></div>
+
     <div class="toolbar-group">
-      <div class="seg" role="group" aria-label="Zoom level">
-        <button type="button" data-zoom="day" class="active">Day</button>
-        <button type="button" data-zoom="week">Week</button>
-        <button type="button" data-zoom="month">Month</button>
-        <button type="button" data-zoom="quarter">Quarter</button>
-      </div>
-
-      <button class="btn btn-primary" id="btnAutoSchedule" type="button" title="Run forward/backward CPM auto-scheduling">
-        ${iconZap}
-        Auto-Schedule
-      </button>
-
-      <button class="btn btn-toggle active" id="btnCritical" type="button" aria-pressed="true">Critical Path</button>
-      <button class="btn btn-toggle weekend active" id="btnWeekends" type="button" aria-pressed="true">Skip Weekends</button>
-
-      <button class="btn" id="btnAddTask" type="button">
-        ${iconPlus}
-        Task
-      </button>
-
-      <button class="btn icon-btn" id="btnUndo" type="button" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>
-        ${iconUndo}
-      </button>
-      <button class="btn icon-btn" id="btnRedo" type="button" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled>
-        ${iconRedo}
-      </button>
-
-      <button class="btn" id="btnExport" type="button" title="Export document JSON">${iconDownload}Export</button>
-      <button class="btn" id="btnReset" type="button" title="Reset demo data">${iconRepeat}Reset</button>
-      <a class="btn icon-btn" href="https://github.com/zelyro/gantt" target="_blank" rel="noreferrer" aria-label="GitHub repository" title="GitHub">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></svg>
+      <button class="btn btn-xs drawer-toggle-tree" id="btnOpenTree" type="button" aria-label="Open task hierarchy">${iconMenu}Tasks</button>
+      <button class="btn btn-xs drawer-toggle-insp" id="btnOpenInspector" type="button" aria-label="Open task inspector">${iconSliders}Inspector</button>
+      <a class="btn icon-btn" href="https://github.com/zelyro/gantt" target="_blank" rel="noreferrer" aria-label="GitHub repository" title="GitHub" style="height:30px;width:30px">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></svg>
       </a>
-      <button class="btn icon-btn" id="themeToggle" type="button" aria-label="Toggle theme"></button>
+      <button class="btn icon-btn" id="themeToggle" type="button" aria-label="Toggle theme" style="height:30px;width:30px"></button>
     </div>
   </header>
 
-  <div class="status-strip">
-    <div class="stats" id="statsBar"></div>
-    <div class="strip-actions">
-      <button class="btn btn-xs drawer-toggle-tree" id="btnOpenTree" type="button" aria-label="Open task hierarchy">${iconMenu}Tasks</button>
-      <span class="legend-chip" title="Baseline schedule captured per task"><span class="legend-swatch-baseline"></span>Baseline</span>
-      <span class="legend-chip" title="Task deadline marker"><span class="legend-swatch-deadline"></span>Deadline</span>
-      <button class="btn btn-xs btn-toggle baseline active" id="btnBaseline" type="button" aria-pressed="true" title="Toggle baseline bar overlay">Show</button>
-      <button class="btn btn-xs" id="btnSaveBaseline" type="button" title="Capture current schedule as baseline (undoable)">${iconTarget}Set Baseline</button>
-      <button class="btn btn-xs drawer-toggle-insp" id="btnOpenInspector" type="button" aria-label="Open task inspector">${iconSliders}Inspector</button>
+  <nav class="gantt-toolbar zg-toolbar" id="ganttToolbar" aria-label="Gantt toolbar">
+    <div class="tb-group zg-toolbar-group" role="group" aria-label="History">
+      <button class="btn tb-btn tb-icon zg-toolbar-btn" id="btnUndo" type="button" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>${iconUndo}</button>
+      <button class="btn tb-btn tb-icon zg-toolbar-btn" id="btnRedo" type="button" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled>${iconRedo}</button>
     </div>
+    <span class="tb-div zg-toolbar-divider" aria-hidden="true"></span>
+
+    <div class="tb-group zg-toolbar-group" role="group" aria-label="Task actions">
+      <button class="btn tb-btn zg-toolbar-btn" id="btnAddTask" type="button" title="Add task">${iconPlus}Task</button>
+      <button class="btn tb-btn tb-icon tb-btn-danger zg-toolbar-btn" id="btnTbDelete" type="button" title="Delete selected task" aria-label="Delete selected task">${iconTrash}</button>
+    </div>
+    <span class="tb-div zg-toolbar-divider" aria-hidden="true"></span>
+
+    <div class="tb-group zg-toolbar-group" role="group" aria-label="WBS hierarchy">
+      <button class="btn tb-btn tb-icon zg-toolbar-btn" id="btnTbUp" type="button" title="Move up (Alt+Up)" aria-label="Move up">${iconArrowUp}</button>
+      <button class="btn tb-btn tb-icon zg-toolbar-btn" id="btnTbDown" type="button" title="Move down (Alt+Down)" aria-label="Move down">${iconArrowDown}</button>
+      <button class="btn tb-btn tb-icon zg-toolbar-btn" id="btnTbOutdent" type="button" title="Outdent (Alt+Left)" aria-label="Outdent">${iconArrowLeft}</button>
+      <button class="btn tb-btn tb-icon zg-toolbar-btn" id="btnTbIndent" type="button" title="Indent (Alt+Right)" aria-label="Indent">${iconArrowRight}</button>
+      <button class="btn tb-btn tb-icon zg-toolbar-btn" id="btnExpandAll" type="button" title="Expand all phases" aria-label="Expand all">${iconExpandAll}</button>
+      <button class="btn tb-btn tb-icon zg-toolbar-btn" id="btnCollapseAll" type="button" title="Collapse all phases" aria-label="Collapse all">${iconCollapseAll}</button>
+    </div>
+    <span class="tb-div zg-toolbar-divider" aria-hidden="true"></span>
+
+    <div class="tb-group zg-toolbar-group" role="group" aria-label="Timeline zoom">
+      <button class="btn tb-btn tb-icon zg-toolbar-btn" id="btnZoomOut" type="button" title="Zoom out" aria-label="Zoom out">${iconMinus}</button>
+      <div class="seg zg-toolbar-seg" role="group" aria-label="Zoom level">
+        <button type="button" data-zoom="day" class="active">Day</button>
+        <button type="button" data-zoom="week">Week</button>
+        <button type="button" data-zoom="month">Month</button>
+        <button type="button" data-zoom="quarter">Qtr</button>
+      </div>
+      <button class="btn tb-btn tb-icon zg-toolbar-btn" id="btnZoomIn" type="button" title="Zoom in" aria-label="Zoom in">${iconPlus}</button>
+      <button class="btn tb-btn zg-toolbar-btn" id="btnFit" type="button" title="Scroll to project start">Fit</button>
+      <button class="btn tb-btn zg-toolbar-btn" id="btnToday" type="button" title="Jump to Status marker">Status</button>
+    </div>
+    <span class="tb-div zg-toolbar-divider" aria-hidden="true"></span>
+
+    <div class="tb-group zg-toolbar-group" role="group" aria-label="Scheduling">
+      <button class="btn btn-primary tb-btn zg-toolbar-btn zg-toolbar-btn--primary" id="btnAutoSchedule" type="button" title="Run CPM auto-scheduling">${iconZap}Auto</button>
+      <button class="btn tb-btn btn-toggle active zg-toolbar-btn zg-toolbar-btn--active" id="btnCritical" type="button" aria-pressed="true">Critical</button>
+      <button class="btn tb-btn btn-toggle weekend active zg-toolbar-btn zg-toolbar-btn--active" id="btnWeekends" type="button" aria-pressed="true">Mon–Fri</button>
+      <button class="btn tb-btn btn-toggle baseline active zg-toolbar-btn zg-toolbar-btn--active" id="btnBaseline" type="button" aria-pressed="true" title="Toggle baseline bar overlay">Baseline</button>
+      <button class="btn tb-btn zg-toolbar-btn" id="btnSaveBaseline" type="button" title="Capture current schedule as baseline (undoable)">${iconTarget}Save BL</button>
+    </div>
+    <span class="tb-div zg-toolbar-divider" aria-hidden="true"></span>
+
+    <div class="tb-group zg-toolbar-group" role="group" aria-label="Filter and data">
+      <button class="btn tb-btn zg-toolbar-btn" id="btnTbFilter" type="button" title="Open column filter">${iconFilter}Filter</button>
+      <button class="btn tb-btn zg-toolbar-btn" id="btnImport" type="button" title="Import JSON, CSV, or MS Project XML">${iconUpload}Import</button>
+      <input id="importFileInput" type="file" accept=".json,.csv,.xml,application/json,text/csv,application/xml" hidden />
+      <div class="tb-export-wrap">
+        <button class="btn tb-btn zg-toolbar-btn" id="btnExportMenu" type="button" aria-expanded="false" title="Export document">${iconDownload}Export${iconChevDown}</button>
+      </div>
+      <button class="btn tb-btn tb-icon zg-toolbar-btn" id="btnReset" type="button" title="Reset demo data" aria-label="Reset demo">${iconRepeat}</button>
+    </div>
+  </nav>
+
+  <div class="tb-menu zg-toolbar-menu" id="exportMenu" role="menu">
+    <button class="zg-toolbar-menu-item" type="button" data-export="json" role="menuitem">${iconFileJson}Export JSON</button>
+    <button class="zg-toolbar-menu-item" type="button" data-export="csv" role="menuitem">${iconFileCsv}Export CSV</button>
+    <button class="zg-toolbar-menu-item" type="button" data-export="xml" role="menuitem">${iconFileXml}Export MS Project XML</button>
   </div>
 
   <div class="drawer-backdrop" id="drawerBackdrop"></div>
@@ -1482,6 +1635,17 @@ import {
   getConstraintClassName,
   getFilterButtonClassName,
 } from './classes.mjs'
+import {
+  getToolbarState,
+  executeToolbarAction,
+} from './toolbar.mjs'
+import {
+  exportToCsv,
+  parseCsvTasks,
+  exportToMspXml,
+  parseMspXml,
+  migrateDocument,
+} from './interop.mjs'
 
 const DAY = 86_400_000
 const ROW_H = 40
@@ -1701,6 +1865,40 @@ function getTaskFieldValue(task, field, doc, wbsCodes) {
     default:
       return task.name ?? ''
   }
+}
+
+const DEMO_ZOOM_LEVELS = ['day', 'week', 'month', 'quarter']
+
+function syncToolbar() {
+  const tbState = getToolbarState(store, {
+    selectedTaskId,
+    zoom,
+    zoomLevels: DEMO_ZOOM_LEVELS,
+    showCritical,
+    skipWeekends,
+    showBaseline,
+    filterActive: hasActiveFilter(filterAst),
+  })
+  const map = {
+    btnUndo: 'undo',
+    btnRedo: 'redo',
+    btnTbDelete: 'delete-task',
+    btnTbUp: 'move-up',
+    btnTbDown: 'move-down',
+    btnTbOutdent: 'outdent',
+    btnTbIndent: 'indent',
+    btnExpandAll: 'expand-all',
+    btnCollapseAll: 'collapse-all',
+    btnZoomOut: 'zoom-out',
+    btnZoomIn: 'zoom-in',
+  }
+  for (const [elId, key] of Object.entries(map)) {
+    const el = $(elId)
+    if (el) el.disabled = Boolean(tbState.disabled[key])
+  }
+  $('btnTbFilter').classList.toggle('zg-toolbar-btn--active', tbState.active.filter)
+  $('btnTbFilter').classList.toggle('active', tbState.active.filter)
+  document.querySelectorAll('[data-zoom]').forEach((b) => b.classList.toggle('active', b.dataset.zoom === zoom))
 }
 
 function renderAll() {
@@ -2019,6 +2217,7 @@ function renderAll() {
   })
 
   renderInspector(doc, analysis, resourceLoad, wbsCodes)
+  syncToolbar()
 }
 
 function renderInspector(doc, analysis, resourceLoad, wbsCodes) {
@@ -2462,24 +2661,161 @@ $('btnBaseline').onclick = () => {
   showBaseline = !showBaseline
   $('btnBaseline').classList.toggle('active', showBaseline)
   $('btnBaseline').setAttribute('aria-pressed', String(showBaseline))
-  $('btnBaseline').textContent = showBaseline ? 'Show' : 'Hidden'
   renderAll()
 }
 
 $('btnSaveBaseline').onclick = () => {
-  const snapped = captureBaseline(store.getSnapshot().document)
-  const cmds = snapped.tasks
-    .filter((t) => Number.isFinite(t.baselineStart) && Number.isFinite(t.baselineEnd))
-    .map((t) => ({
-      type: 'task.update',
-      taskId: t.id,
-      patch: { baselineStart: t.baselineStart, baselineEnd: t.baselineEnd },
-    }))
-  if (!cmds.length) return
-  commitCommand({ type: 'batch', commands: cmds }, 'Captured baseline for ' + cmds.length + ' task(s)')
+  const res = executeToolbarAction('baseline-capture', { store, captureBaseline })
+  if (!res.accepted) return
+  syncUndoButtons()
+  showToast('Captured baseline for ' + res.changed + ' task(s)')
   if (!showBaseline) $('btnBaseline').click()
   else renderAll()
 }
+
+const runTbAction = (actionId, okMsg) => {
+  const res = executeToolbarAction(actionId, {
+    store,
+    selectedTaskId,
+    calendar: calendar(),
+    zoomLevels: DEMO_ZOOM_LEVELS,
+    currentZoom: zoom,
+    scheduleDocument,
+    captureBaseline,
+    onExpandParent: (pid) => expanded.add(pid),
+  })
+  if (res.expanded) {
+    expanded = res.expanded
+    renderAll()
+    return
+  }
+  if (res.zoom) {
+    zoom = res.zoom
+    renderAll()
+    return
+  }
+  syncUndoButtons()
+  if (res.accepted) {
+    if (actionId === 'delete-task') {
+      selectedTaskId = store.getSnapshot().document.tasks[0]?.id ?? null
+    }
+    if (okMsg) showToast(okMsg)
+    renderAll()
+  }
+}
+
+$('btnTbDelete').onclick = () => runTbAction('delete-task', 'Deleted task')
+$('btnTbUp').onclick = () => runTbAction('move-up', 'Moved up')
+$('btnTbDown').onclick = () => runTbAction('move-down', 'Moved down')
+$('btnTbOutdent').onclick = () => runTbAction('outdent', 'Outdented task')
+$('btnTbIndent').onclick = () => runTbAction('indent', 'Indented task')
+$('btnExpandAll').onclick = () => runTbAction('expand-all')
+$('btnCollapseAll').onclick = () => runTbAction('collapse-all')
+$('btnZoomIn').onclick = () => runTbAction('zoom-in')
+$('btnZoomOut').onclick = () => runTbAction('zoom-out')
+$('btnFit').onclick = () => {
+  $('timelineScroll').scrollTo({ left: 0, behavior: 'smooth' })
+  showToast('Fit to project start')
+}
+$('btnToday').onclick = () => {
+  const doc = store.getSnapshot().document
+  const scale = getScale()
+  const rawRange = datedTaskRange(doc)
+  const padDays = zoom === 'day' ? 3 : zoom === 'week' ? 7 : zoom === 'quarter' ? 45 : 15
+  const start = rawRange.start - padDays * DAY
+  const x = distanceInPixels(start, d('2025-01-16'), scale)
+  $('timelineScroll').scrollTo({ left: Math.max(0, x - 200), behavior: 'smooth' })
+}
+$('btnTbFilter').onclick = (e) => {
+  e.stopPropagation()
+  if (window.innerWidth <= 720) {
+    $('treePane').classList.add('drawer-open')
+    $('drawerBackdrop').classList.add('open')
+  }
+  $('btnColFilter').click()
+}
+
+// Import (JSON / CSV / MS Project XML via @zelyro/gantt/interop)
+$('btnImport').onclick = () => $('importFileInput').click()
+$('importFileInput').onchange = async (e) => {
+  const file = e.target.files?.[0]
+  e.target.value = ''
+  if (!file) return
+  try {
+    const text = await file.text()
+    let nextDoc
+    if (file.name.endsWith('.csv')) nextDoc = parseCsvTasks(text, { projectName: file.name })
+    else if (file.name.endsWith('.xml')) nextDoc = parseMspXml(text, { projectName: file.name })
+    else nextDoc = migrateDocument(JSON.parse(text))
+    store = createGanttStore(nextDoc)
+    expanded = new Set(nextDoc.tasks.filter((t) => t.kind === 'summary').map((t) => t.id))
+    selectedTaskId = nextDoc.tasks[0]?.id ?? null
+    controller = createControllerForStore()
+    syncUndoButtons()
+    showToast('Imported ' + nextDoc.tasks.length + ' task(s) from ' + file.name)
+    renderAll()
+  } catch (err) {
+    showToast('Import failed: ' + (err?.message || 'Invalid file'))
+  }
+}
+
+// Export dropdown menu (JSON / CSV / MS Project XML)
+const exportMenu = $('exportMenu')
+const closeExportMenu = () => {
+  exportMenu.classList.remove('open')
+  $('btnExportMenu').setAttribute('aria-expanded', 'false')
+}
+$('btnExportMenu').onclick = (e) => {
+  e.stopPropagation()
+  const willOpen = !exportMenu.classList.contains('open')
+  if (willOpen) {
+    const rect = $('btnExportMenu').getBoundingClientRect()
+    exportMenu.style.top = (rect.bottom + 4) + 'px'
+    exportMenu.style.left = Math.max(8, Math.min(window.innerWidth - 180, rect.right - 168)) + 'px'
+    exportMenu.classList.add('open')
+    $('btnExportMenu').setAttribute('aria-expanded', 'true')
+  } else {
+    closeExportMenu()
+  }
+}
+exportMenu.querySelectorAll('[data-export]').forEach((btn) => {
+  btn.onclick = () => {
+    const fmt = btn.dataset.export
+    const doc = store.getSnapshot().document
+    let content = ''
+    let mime = 'application/json'
+    let ext = 'json'
+    if (fmt === 'csv') {
+      content = exportToCsv(doc)
+      mime = 'text/csv'
+      ext = 'csv'
+    } else if (fmt === 'xml') {
+      content = exportToMspXml(doc)
+      mime = 'application/xml'
+      ext = 'xml'
+    } else {
+      content = JSON.stringify(doc, null, 2)
+    }
+    const url = URL.createObjectURL(new Blob([content], { type: mime }))
+    const a = document.createElement('a')
+    a.href = url
+    a.download = 'zelyro-gantt-document.' + ext
+    a.click()
+    URL.revokeObjectURL(url)
+    closeExportMenu()
+    showToast('Exported ' + ext.toUpperCase())
+  }
+})
+document.addEventListener('click', (e) => {
+  if (exportMenu.classList.contains('open') && !exportMenu.contains(e.target) && !$('btnExportMenu').contains(e.target)) {
+    closeExportMenu()
+  }
+})
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && exportMenu.classList.contains('open')) {
+    closeExportMenu()
+  }
+})
 
 $('btnAutoSchedule').onclick = () => {
   const doc = store.getSnapshot().document
@@ -2520,17 +2856,6 @@ $('btnRedo').onclick = () => {
     showToast('Redid action')
     renderAll()
   }
-}
-
-$('btnExport').onclick = () => {
-  const json = JSON.stringify(store.getSnapshot().document, null, 2)
-  const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }))
-  const a = document.createElement('a')
-  a.href = url
-  a.download = 'zelyro-gantt-document.json'
-  a.click()
-  URL.revokeObjectURL(url)
-  showToast('Exported JSON')
 }
 
 $('btnReset').onclick = () => {
@@ -2675,11 +3000,15 @@ const builtCtrlRaw = await fs.readFile(distCtrlMjs, 'utf8')
 const builtCtrl = builtCtrlRaw.replace("'./index.mjs'", "'./gantt.mjs'")
 const builtFilter = await fs.readFile(distFilterMjs, 'utf8')
 const builtClasses = await fs.readFile(distClassesMjs, 'utf8')
+const builtToolbar = await fs.readFile(distToolbarMjs, 'utf8')
+const builtInterop = await fs.readFile(distInteropMjs, 'utf8')
 await Promise.all([
   fs.writeFile(path.resolve(demoDir, 'gantt.mjs'), builtCore, 'utf8'),
   fs.writeFile(path.resolve(demoDir, 'controller.mjs'), builtCtrl, 'utf8'),
   fs.writeFile(path.resolve(demoDir, 'filter.mjs'), builtFilter, 'utf8'),
   fs.writeFile(path.resolve(demoDir, 'classes.mjs'), builtClasses, 'utf8'),
+  fs.writeFile(path.resolve(demoDir, 'toolbar.mjs'), builtToolbar, 'utf8'),
+  fs.writeFile(path.resolve(demoDir, 'interop.mjs'), builtInterop, 'utf8'),
   fs.writeFile(path.resolve(demoDir, 'index.html'), indexHtml, 'utf8'),
   fs.writeFile(path.resolve(demoDir, 'styles.css'), stylesCss, 'utf8'),
   fs.writeFile(path.resolve(demoDir, 'app.js'), appJs, 'utf8'),

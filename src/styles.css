@@ -179,3 +179,83 @@
   color: var(--zg-secondary);
   background: var(--zg-secondary-soft);
 }
+
+.zg-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--zg-border);
+  background: var(--zg-surface-low);
+  overflow-x: auto;
+}
+.zg-toolbar-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.zg-toolbar-divider {
+  width: 1px;
+  height: 18px;
+  background: var(--zg-border);
+  margin: 0 4px;
+  flex-shrink: 0;
+}
+.zg-toolbar-btn {
+  height: 28px;
+  padding: 0 8px;
+  border-radius: var(--zg-radius);
+  border: 1px solid var(--zg-border);
+  background: var(--zg-surface-lowest);
+  color: var(--zg-text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+.zg-toolbar-btn--primary {
+  background: var(--zg-primary-solid);
+  border-color: transparent;
+  color: #fff;
+}
+.zg-toolbar-btn--active {
+  background: var(--zg-secondary-soft);
+  border-color: var(--zg-secondary);
+  color: var(--zg-secondary);
+}
+.zg-toolbar-btn--disabled,
+.zg-toolbar-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.zg-toolbar-seg {
+  display: inline-flex;
+  background: var(--zg-surface-lowest);
+  border: 1px solid var(--zg-border);
+  border-radius: var(--zg-radius);
+  padding: 2px;
+}
+.zg-toolbar-menu {
+  position: absolute;
+  background: var(--zg-surface-low);
+  border: 1px solid var(--zg-border-strong);
+  border-radius: 8px;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.zg-toolbar-menu-item {
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: transparent;
+  color: var(--zg-text-secondary);
+  padding: 6px 10px;
+  border-radius: 5px;
+  font-size: 12px;
+  cursor: pointer;
+}

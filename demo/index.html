@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Zelyro Gantt — @zelyro/gantt v0.7.2</title>
+  <title>Zelyro Gantt — @zelyro/gantt v0.8.0</title>
   <meta name="description" content="Interactive demo for @zelyro/gantt: framework-agnostic scheduling core, CPM critical path, working calendars, and virtualized layout." />
   <meta name="theme-color" content="#13131b" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
@@ -15,7 +15,7 @@
 <body>
   <header class="topbar">
     <a class="brand" href="/">
-      <svg width="28" height="28" viewBox="0 0 32 32" fill="none" aria-hidden="true"><defs>
+      <svg width="26" height="26" viewBox="0 0 32 32" fill="none" aria-hidden="true"><defs>
     <linearGradient id="z-bg" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
       <stop offset="0%" stop-color="#1E1F36" />
       <stop offset="100%" stop-color="#0E0E16" />
@@ -36,56 +36,82 @@
   <rect x="8.5" y="20.5" width="15" height="3.25" rx="1.625" fill="#A078FF" />
   <path d="M21.85 9.85 10.15 22.15" stroke="url(#z-diag)" stroke-width="3.25" stroke-linecap="round" /></svg>
       <span>zelyro <span class="brand-sep">/</span> gantt</span>
-      <span class="ver mono">v0.7.2</span>
+      <span class="ver mono">v0.8.0</span>
     </a>
 
+    <div class="stats" id="statsBar" style="flex:1;justify-content:center;padding:0 8px"></div>
+
     <div class="toolbar-group">
-      <div class="seg" role="group" aria-label="Zoom level">
-        <button type="button" data-zoom="day" class="active">Day</button>
-        <button type="button" data-zoom="week">Week</button>
-        <button type="button" data-zoom="month">Month</button>
-        <button type="button" data-zoom="quarter">Quarter</button>
-      </div>
-
-      <button class="btn btn-primary" id="btnAutoSchedule" type="button" title="Run forward/backward CPM auto-scheduling">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2.5 4.5 13H12l-1 8.5 8.5-10.5H12l1-8.5Z" /></svg>
-        Auto-Schedule
-      </button>
-
-      <button class="btn btn-toggle active" id="btnCritical" type="button" aria-pressed="true">Critical Path</button>
-      <button class="btn btn-toggle weekend active" id="btnWeekends" type="button" aria-pressed="true">Skip Weekends</button>
-
-      <button class="btn" id="btnAddTask" type="button">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14" /><path d="M5 12h14" /></svg>
-        Task
-      </button>
-
-      <button class="btn icon-btn" id="btnUndo" type="button" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /><path d="M12 7v5l3.5 2" /></svg>
-      </button>
-      <button class="btn icon-btn" id="btnRedo" type="button" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled>
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="transform:scaleX(-1)"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /><path d="M12 7v5l3.5 2" /></svg>
-      </button>
-
-      <button class="btn" id="btnExport" type="button" title="Export document JSON"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11" /><path d="m7.5 10.5 4.5 4.5 4.5-4.5" /><path d="M4 17v1a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-1" /></svg>Export</button>
-      <button class="btn" id="btnReset" type="button" title="Reset demo data"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m17 3 4 4-4 4" /><path d="M3 11v-1a3 3 0 0 1 3-3h15" /><path d="m7 21-4-4 4-4" /><path d="M21 13v1a3 3 0 0 1-3 3H3" /></svg>Reset</button>
-      <a class="btn icon-btn" href="https://github.com/zelyro/gantt" target="_blank" rel="noreferrer" aria-label="GitHub repository" title="GitHub">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></svg>
+      <button class="btn btn-xs drawer-toggle-tree" id="btnOpenTree" type="button" aria-label="Open task hierarchy"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16" /><path d="M4 12h16" /><path d="M4 18h16" /></svg>Tasks</button>
+      <button class="btn btn-xs drawer-toggle-insp" id="btnOpenInspector" type="button" aria-label="Open task inspector"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20v-6M4 10V4M12 20v-9M12 7V4M20 20v-4M20 12V4" /><path d="M2 14h4M10 7h4M18 16h4" /></svg>Inspector</button>
+      <a class="btn icon-btn" href="https://github.com/zelyro/gantt" target="_blank" rel="noreferrer" aria-label="GitHub repository" title="GitHub" style="height:30px;width:30px">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></svg>
       </a>
-      <button class="btn icon-btn" id="themeToggle" type="button" aria-label="Toggle theme"></button>
+      <button class="btn icon-btn" id="themeToggle" type="button" aria-label="Toggle theme" style="height:30px;width:30px"></button>
     </div>
   </header>
 
-  <div class="status-strip">
-    <div class="stats" id="statsBar"></div>
-    <div class="strip-actions">
-      <button class="btn btn-xs drawer-toggle-tree" id="btnOpenTree" type="button" aria-label="Open task hierarchy"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16" /><path d="M4 12h16" /><path d="M4 18h16" /></svg>Tasks</button>
-      <span class="legend-chip" title="Baseline schedule captured per task"><span class="legend-swatch-baseline"></span>Baseline</span>
-      <span class="legend-chip" title="Task deadline marker"><span class="legend-swatch-deadline"></span>Deadline</span>
-      <button class="btn btn-xs btn-toggle baseline active" id="btnBaseline" type="button" aria-pressed="true" title="Toggle baseline bar overlay">Show</button>
-      <button class="btn btn-xs" id="btnSaveBaseline" type="button" title="Capture current schedule as baseline (undoable)"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" /><circle cx="12" cy="12" r="1.5" /></svg>Set Baseline</button>
-      <button class="btn btn-xs drawer-toggle-insp" id="btnOpenInspector" type="button" aria-label="Open task inspector"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20v-6M4 10V4M12 20v-9M12 7V4M20 20v-4M20 12V4" /><path d="M2 14h4M10 7h4M18 16h4" /></svg>Inspector</button>
+  <nav class="gantt-toolbar zg-toolbar" id="ganttToolbar" aria-label="Gantt toolbar">
+    <div class="tb-group zg-toolbar-group" role="group" aria-label="History">
+      <button class="btn tb-btn tb-icon zg-toolbar-btn" id="btnUndo" type="button" title="Undo (Ctrl+Z)" aria-label="Undo" disabled><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /><path d="M12 7v5l3.5 2" /></svg></button>
+      <button class="btn tb-btn tb-icon zg-toolbar-btn" id="btnRedo" type="button" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="transform:scaleX(-1)"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /><path d="M12 7v5l3.5 2" /></svg></button>
     </div>
+    <span class="tb-div zg-toolbar-divider" aria-hidden="true"></span>
+
+    <div class="tb-group zg-toolbar-group" role="group" aria-label="Task actions">
+      <button class="btn tb-btn zg-toolbar-btn" id="btnAddTask" type="button" title="Add task"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14" /><path d="M5 12h14" /></svg>Task</button>
+      <button class="btn tb-btn tb-icon tb-btn-danger zg-toolbar-btn" id="btnTbDelete" type="button" title="Delete selected task" aria-label="Delete selected task"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16" /><path d="M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3" /><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12" /><path d="M10 11v6" /><path d="M14 11v6" /></svg></button>
+    </div>
+    <span class="tb-div zg-toolbar-divider" aria-hidden="true"></span>
+
+    <div class="tb-group zg-toolbar-group" role="group" aria-label="WBS hierarchy">
+      <button class="btn tb-btn tb-icon zg-toolbar-btn" id="btnTbUp" type="button" title="Move up (Alt+Up)" aria-label="Move up"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5" /><path d="m6 11 6-6 6 6" /></svg></button>
+      <button class="btn tb-btn tb-icon zg-toolbar-btn" id="btnTbDown" type="button" title="Move down (Alt+Down)" aria-label="Move down"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14" /><path d="m18 13-6 6-6-6" /></svg></button>
+      <button class="btn tb-btn tb-icon zg-toolbar-btn" id="btnTbOutdent" type="button" title="Outdent (Alt+Left)" aria-label="Outdent"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5" /><path d="m11 18-6-6 6-6" /></svg></button>
+      <button class="btn tb-btn tb-icon zg-toolbar-btn" id="btnTbIndent" type="button" title="Indent (Alt+Right)" aria-label="Indent"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14" /><path d="m13 6 6 6-6 6" /></svg></button>
+      <button class="btn tb-btn tb-icon zg-toolbar-btn" id="btnExpandAll" type="button" title="Expand all phases" aria-label="Expand all"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button>
+      <button class="btn tb-btn tb-icon zg-toolbar-btn" id="btnCollapseAll" type="button" title="Collapse all phases" aria-label="Collapse all"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 15 6-6 6 6" /></svg></button>
+    </div>
+    <span class="tb-div zg-toolbar-divider" aria-hidden="true"></span>
+
+    <div class="tb-group zg-toolbar-group" role="group" aria-label="Timeline zoom">
+      <button class="btn tb-btn tb-icon zg-toolbar-btn" id="btnZoomOut" type="button" title="Zoom out" aria-label="Zoom out"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14" /></svg></button>
+      <div class="seg zg-toolbar-seg" role="group" aria-label="Zoom level">
+        <button type="button" data-zoom="day" class="active">Day</button>
+        <button type="button" data-zoom="week">Week</button>
+        <button type="button" data-zoom="month">Month</button>
+        <button type="button" data-zoom="quarter">Qtr</button>
+      </div>
+      <button class="btn tb-btn tb-icon zg-toolbar-btn" id="btnZoomIn" type="button" title="Zoom in" aria-label="Zoom in"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14" /><path d="M5 12h14" /></svg></button>
+      <button class="btn tb-btn zg-toolbar-btn" id="btnFit" type="button" title="Scroll to project start">Fit</button>
+      <button class="btn tb-btn zg-toolbar-btn" id="btnToday" type="button" title="Jump to Status marker">Status</button>
+    </div>
+    <span class="tb-div zg-toolbar-divider" aria-hidden="true"></span>
+
+    <div class="tb-group zg-toolbar-group" role="group" aria-label="Scheduling">
+      <button class="btn btn-primary tb-btn zg-toolbar-btn zg-toolbar-btn--primary" id="btnAutoSchedule" type="button" title="Run CPM auto-scheduling"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2.5 4.5 13H12l-1 8.5 8.5-10.5H12l1-8.5Z" /></svg>Auto</button>
+      <button class="btn tb-btn btn-toggle active zg-toolbar-btn zg-toolbar-btn--active" id="btnCritical" type="button" aria-pressed="true">Critical</button>
+      <button class="btn tb-btn btn-toggle weekend active zg-toolbar-btn zg-toolbar-btn--active" id="btnWeekends" type="button" aria-pressed="true">Mon–Fri</button>
+      <button class="btn tb-btn btn-toggle baseline active zg-toolbar-btn zg-toolbar-btn--active" id="btnBaseline" type="button" aria-pressed="true" title="Toggle baseline bar overlay">Baseline</button>
+      <button class="btn tb-btn zg-toolbar-btn" id="btnSaveBaseline" type="button" title="Capture current schedule as baseline (undoable)"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" /><circle cx="12" cy="12" r="1.5" /></svg>Save BL</button>
+    </div>
+    <span class="tb-div zg-toolbar-divider" aria-hidden="true"></span>
+
+    <div class="tb-group zg-toolbar-group" role="group" aria-label="Filter and data">
+      <button class="btn tb-btn zg-toolbar-btn" id="btnTbFilter" type="button" title="Open column filter"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18l-7 8v6l-4-2v-4L3 5Z" /></svg>Filter</button>
+      <button class="btn tb-btn zg-toolbar-btn" id="btnImport" type="button" title="Import JSON, CSV, or MS Project XML"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4" /><path d="m7.5 8.5 4.5-4.5 4.5 4.5" /><path d="M4 17v1a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-1" /></svg>Import</button>
+      <input id="importFileInput" type="file" accept=".json,.csv,.xml,application/json,text/csv,application/xml" hidden />
+      <div class="tb-export-wrap">
+        <button class="btn tb-btn zg-toolbar-btn" id="btnExportMenu" type="button" aria-expanded="false" title="Export document"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11" /><path d="m7.5 10.5 4.5 4.5 4.5-4.5" /><path d="M4 17v1a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-1" /></svg>Export<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button>
+      </div>
+      <button class="btn tb-btn tb-icon zg-toolbar-btn" id="btnReset" type="button" title="Reset demo data" aria-label="Reset demo"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m17 3 4 4-4 4" /><path d="M3 11v-1a3 3 0 0 1 3-3h15" /><path d="m7 21-4-4 4-4" /><path d="M21 13v1a3 3 0 0 1-3 3H3" /></svg></button>
+    </div>
+  </nav>
+
+  <div class="tb-menu zg-toolbar-menu" id="exportMenu" role="menu">
+    <button class="zg-toolbar-menu-item" type="button" data-export="json" role="menuitem"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z" /><path d="M14 3v5h5" /><path d="M10 11.5a1 1 0 0 0-1 1v1.1a1 1 0 0 1-.8 1 1 1 0 0 1 .8 1v1.1a1 1 0 0 0 1 1" /><path d="M14 11.5a1 1 0 0 1 1 1v1.1a1 1 0 0 0 .8 1 1 1 0 0 0-.8 1v1.1a1 1 0 0 1-1 1" /></svg>Export JSON</button>
+    <button class="zg-toolbar-menu-item" type="button" data-export="csv" role="menuitem"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3v4a1 1 0 0 0 1 1h4" /><path d="M5 11V5a2 2 0 0 1 2-2h7l5 5v3" /><path d="M7 15.8a2 2 0 0 0-1.7-1.3h-.3a1.75 1.75 0 0 0-1.75 1.75v2.5a1.75 1.75 0 0 0 1.75 1.75h.3a2 2 0 0 0 1.7-1.3" /><path d="M13.8 15.3a1.5 1.5 0 0 0-1.3-.8h-.9a1.4 1.4 0 0 0 0 2.8h1a1.5 1.5 0 0 1 0 3h-1a1.5 1.5 0 0 1-1.3-.8" /><path d="M16.75 14.5l2 6 2-6" /></svg>Export CSV</button>
+    <button class="zg-toolbar-menu-item" type="button" data-export="xml" role="menuitem"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3v4a1 1 0 0 0 1 1h4" /><path d="M5 11V5a2 2 0 0 1 2-2h7l5 5v3" /><path d="M3 14.5l3.5 6M6.5 14.5l-3.5 6" /><path d="M9.5 20.5v-6l2.5 3.5 2.5-3.5v6" /><path d="M17.5 14.5v6h3.25" /></svg>Export MS Project XML</button>
   </div>
 
   <div class="drawer-backdrop" id="drawerBackdrop"></div>

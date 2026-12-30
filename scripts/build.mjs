@@ -61,9 +61,19 @@ const CLASS_EXPORTS = [
   'getDeadlineClassName',
   'getConstraintClassName',
   'getFilterButtonClassName',
+  'getToolbarButtonClassName',
 ]
 
-const [core, time, layout, schedule, types, interop, interopTypes, controller, controllerTypes, classes, classesTypes, stylesCss] = await Promise.all([
+const TOOLBAR_EXPORTS = [
+  'TOOLBAR_ZOOM_ORDER',
+  'DEFAULT_TOOLBAR_ITEMS',
+  'createDefaultToolbarItems',
+  'getToolbarState',
+  'getToolbarItemAriaProps',
+  'executeToolbarAction',
+]
+
+const [core, time, layout, schedule, types, interop, interopTypes, controller, controllerTypes, classes, classesTypes, toolbar, toolbarTypes, stylesCss] = await Promise.all([
   fs.readFile(path.resolve(root, 'src/core.mjs'), 'utf8'),
   fs.readFile(path.resolve(root, 'src/time.mjs'), 'utf8'),
   fs.readFile(path.resolve(root, 'src/layout.mjs'), 'utf8'),
@@ -75,6 +85,8 @@ const [core, time, layout, schedule, types, interop, interopTypes, controller, c
   fs.readFile(path.resolve(root, 'src/controller.d.ts'), 'utf8'),
   fs.readFile(path.resolve(root, 'src/classes.mjs'), 'utf8'),
   fs.readFile(path.resolve(root, 'src/classes.d.ts'), 'utf8'),
+  fs.readFile(path.resolve(root, 'src/toolbar.mjs'), 'utf8'),
+  fs.readFile(path.resolve(root, 'src/toolbar.d.ts'), 'utf8'),
   fs.readFile(path.resolve(root, 'src/styles.css'), 'utf8'),
 ])
 
@@ -108,6 +120,11 @@ const classesExportList = CLASS_EXPORTS.map((name) => `  ${name},`).join('\n')
 const classesEsmSource = `${classesBody}\n\nexport {\n${classesExportList}\n}\n`
 const classesCjsSource = `'use strict'\n\n${classesBody}\n\nmodule.exports = {\n${classesExportList}\n}\n`
 
+const toolbarBody = stripModuleSyntax(toolbar, 'src/toolbar.mjs')
+const toolbarExportList = TOOLBAR_EXPORTS.map((name) => `  ${name},`).join('\n')
+const toolbarEsmSource = `${toolbarBody}\n\nexport {\n${toolbarExportList}\n}\n`
+const toolbarCjsSource = `'use strict'\n\n${toolbarBody}\n\nmodule.exports = {\n${toolbarExportList}\n}\n`
+
 await fs.mkdir(dist, { recursive: true })
 await Promise.all([
   fs.writeFile(path.resolve(dist, 'index.mjs'), esmSource, 'utf8'),
@@ -125,6 +142,9 @@ await Promise.all([
   fs.writeFile(path.resolve(dist, 'classes.mjs'), classesEsmSource, 'utf8'),
   fs.writeFile(path.resolve(dist, 'classes.cjs'), classesCjsSource, 'utf8'),
   fs.writeFile(path.resolve(dist, 'classes.d.ts'), classesTypes.replace(/\r\n/g, '\n'), 'utf8'),
+  fs.writeFile(path.resolve(dist, 'toolbar.mjs'), toolbarEsmSource, 'utf8'),
+  fs.writeFile(path.resolve(dist, 'toolbar.cjs'), toolbarCjsSource, 'utf8'),
+  fs.writeFile(path.resolve(dist, 'toolbar.d.ts'), toolbarTypes.replace(/\r\n/g, '\n'), 'utf8'),
   fs.writeFile(path.resolve(dist, 'styles.css'), stylesCss.replace(/\r\n/g, '\n'), 'utf8'),
 ])
-console.log(`Built @zelyro/gantt (${EXPORTS.length} core + ${INTEROP_EXPORTS.length} interop + ${CONTROLLER_EXPORTS.length} controller + filter re-export + ${CLASS_EXPORTS.length} classes + styles.css) to ${dist}`)
+console.log(`Built @zelyro/gantt (${EXPORTS.length} core + ${INTEROP_EXPORTS.length} interop + ${CONTROLLER_EXPORTS.length} controller + filter re-export + ${CLASS_EXPORTS.length} classes + ${TOOLBAR_EXPORTS.length} toolbar + styles.css) to ${dist}`)

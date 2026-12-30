@@ -84,6 +84,7 @@ npm run build:demo  # Build dist/ and static demo/ bundle with @zelyro/icons SVG
 | [019](./specs/019-scales-segments-interop.md) | Extended Scales, Header Tiers, Segments, Filtering & Interop | `Accepted` |
 | [020](./specs/020-gesture-controller.md) | Headless Gesture & Keyboard Controller | `Accepted` |
 | [021](./specs/021-styling-classes-and-filter.md) | Styling Class Contract, Theme Tokens & Shared AST Filter | `Accepted` |
+| [022](./specs/022-toolbar-contract.md) | Headless Gantt Toolbar Contract & `zg-toolbar-*` Classes | `Accepted` |
 
 ## Subpath Exports & Styling
 
@@ -93,6 +94,7 @@ npm run build:demo  # Build dist/ and static demo/ bundle with @zelyro/icons SVG
 | `@zelyro/gantt/controller` | Headless drag/resize/link state machine, keyboard WBS, ARIA helpers |
 | `@zelyro/gantt/filter` | Re-exports `@zelyro/filter` (single source of truth for typed AST filtering shared with `@zelyro/table`) |
 | `@zelyro/gantt/classes` | Semantic `zg-*` class map (`GANTT_CLASSES`), `createGanttClasses(overrides)`, state builders |
+| `@zelyro/gantt/toolbar` | Headless toolbar items, `getToolbarState`, `executeToolbarAction`, ARIA props |
 | `@zelyro/gantt/styles.css` | Optional drop-in theme stylesheet with `--zg-*` dark/light CSS variables |
 | `@zelyro/gantt/interop` | CSV, MS Project XML (MSPDI), and `migrateDocument` |
 

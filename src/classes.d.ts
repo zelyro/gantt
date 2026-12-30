@@ -5,6 +5,15 @@ export interface GanttClassMap {
   topbar: string
   brand: string
   toolbar: string
+  toolbarGroup: string
+  toolbarDivider: string
+  toolbarBtn: string
+  toolbarBtnActive: string
+  toolbarBtnPrimary: string
+  toolbarBtnDisabled: string
+  toolbarSegmented: string
+  toolbarMenu: string
+  toolbarMenuItem: string
   statusStrip: string
   stats: string
   stripActions: string
@@ -138,3 +147,7 @@ export function getDependencyClassName(dep: Pick<GanttDependencyPath, 'isCritica
 export function getDeadlineClassName(missed?: boolean, classes?: Partial<GanttClassMap>): string
 export function getConstraintClassName(violated?: boolean, classes?: Partial<GanttClassMap>): string
 export function getFilterButtonClassName(active?: boolean, classes?: Partial<GanttClassMap>): string
+export function getToolbarButtonClassName(
+  state?: { active?: boolean; primary?: boolean; disabled?: boolean },
+  classes?: Partial<GanttClassMap>,
+): string

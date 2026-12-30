@@ -1,6 +1,6 @@
 {
   "name": "@zelyro/gantt",
-  "version": "0.7.2",
+  "version": "0.8.0",
   "description": "An accessible, framework-agnostic Gantt scheduling core for modern web applications.",
   "license": "MIT",
   "type": "module",
@@ -33,6 +33,11 @@
       "types": "./dist/classes.d.ts",
       "import": "./dist/classes.mjs",
       "require": "./dist/classes.cjs"
+    },
+    "./toolbar": {
+      "types": "./dist/toolbar.d.ts",
+      "import": "./dist/toolbar.mjs",
+      "require": "./dist/toolbar.cjs"
     },
     "./styles.css": "./dist/styles.css"
   },

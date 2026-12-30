@@ -3,6 +3,15 @@ const GANTT_CLASSES = Object.freeze({
   topbar: 'zg-topbar',
   brand: 'zg-brand',
   toolbar: 'zg-toolbar',
+  toolbarGroup: 'zg-toolbar-group',
+  toolbarDivider: 'zg-toolbar-divider',
+  toolbarBtn: 'zg-toolbar-btn',
+  toolbarBtnActive: 'zg-toolbar-btn--active',
+  toolbarBtnPrimary: 'zg-toolbar-btn--primary',
+  toolbarBtnDisabled: 'zg-toolbar-btn--disabled',
+  toolbarSegmented: 'zg-toolbar-seg',
+  toolbarMenu: 'zg-toolbar-menu',
+  toolbarMenuItem: 'zg-toolbar-menu-item',
   statusStrip: 'zg-status-strip',
   stats: 'zg-stats',
   stripActions: 'zg-strip-actions',
@@ -203,6 +212,15 @@ function getFilterButtonClassName(active = false, classes = GANTT_CLASSES) {
   return cx(classes.filterBtn, active && classes.filterBtnActive)
 }
 
+function getToolbarButtonClassName(state = {}, classes = GANTT_CLASSES) {
+  return cx(
+    classes.toolbarBtn,
+    state.primary && classes.toolbarBtnPrimary,
+    state.active && classes.toolbarBtnActive,
+    state.disabled && classes.toolbarBtnDisabled,
+  )
+}
+
 export {
   GANTT_CLASSES,
   cx,
@@ -213,4 +231,5 @@ export {
   getDeadlineClassName,
   getConstraintClassName,
   getFilterButtonClassName,
+  getToolbarButtonClassName,
 }
