@@ -9,16 +9,20 @@ const EXPORTS = [
   'createGanttStore',
   'validateDocument',
   'normalizeDocument',
+  'captureBaseline',
   'isTaskId',
   'createTimelineScale',
   'distanceInPixels',
   'timeAtPixels',
   'generateTimelineTicks',
   'flattenVisibleTasks',
+  'computeWbsCodes',
   'datedTaskRange',
   'layoutGantt',
   'createWorkingCalendar',
   'scheduleDocument',
+  'summarizeSchedule',
+  'computeResourceLoad',
 ]
 
 function stripModuleSyntax(source, label) {

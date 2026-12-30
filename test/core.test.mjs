@@ -4,6 +4,7 @@ import {
   createGanttStore,
   validateDocument,
   normalizeDocument,
+  captureBaseline,
   isTaskId,
 } from '../dist/index.mjs'
 
@@ -142,13 +143,84 @@ test('rejects invalid commands atomically', () => {
   assert.equal(store.getSnapshot().document.tasks.find((task) => task.id === 'design').progress, 0.5)
 })
 
-test('supports undo and redo', () => {
+test('supports undo and redo with canUndo and canRedo queries', () => {
   const store = createGanttStore(baseDocument())
+  assert.equal(store.canUndo(), false)
+  assert.equal(store.canRedo(), false)
+
+  store.preview({ type: 'task.update', taskId: 'design', patch: { progress: 0.75 } })
+  assert.equal(store.canUndo(), false)
+  assert.equal(store.canRedo(), false)
+
   store.dispatch({ type: 'task.update', taskId: 'design', patch: { progress: 0.75 } })
+  assert.equal(store.canUndo(), true)
+  assert.equal(store.canRedo(), false)
+
   assert.equal(store.undo(), true)
+  assert.equal(store.canUndo(), false)
+  assert.equal(store.canRedo(), true)
   assert.equal(store.getSnapshot().document.tasks.find((task) => task.id === 'design').progress, 0.5)
+
   assert.equal(store.redo(), true)
+  assert.equal(store.canUndo(), true)
+  assert.equal(store.canRedo(), false)
   assert.equal(store.getSnapshot().document.tasks.find((task) => task.id === 'design').progress, 0.75)
+
+  store.dispatch({ type: 'task.update', taskId: 'design', patch: { progress: 0.9 } })
+  assert.equal(store.canRedo(), false)
+})
+
+test('validates constraints, workingDays lagUnit, and baseline fields', () => {
+  const bad = baseDocument()
+  bad.tasks[1].constraintType = 'INVALID'
+  bad.tasks[1].baselineStart = 30
+  bad.tasks[1].baselineEnd = 20
+  bad.tasks[2].baselineStart = 20
+  bad.tasks[2].baselineEnd = 25
+  bad.tasks.push({ id: 'missing-date', kind: 'task', name: 'No date', constraintType: 'SNET' })
+  bad.dependencies[0].lagUnit = 'days'
+  bad.dependencies.push({
+    id: 'bad-wd-lag',
+    predecessorId: 'design',
+    successorId: 'milestone',
+    type: 'SS',
+    lag: 1.5,
+    lagUnit: 'workingDays',
+  })
+
+  const codes = validateDocument(bad).map((d) => d.code)
+  assert.ok(codes.includes('task.constraint-type'))
+  assert.ok(codes.includes('task.constraint-date'))
+  assert.ok(codes.includes('task.baseline-range'))
+  assert.ok(codes.includes('milestone.baseline-duration'))
+  assert.ok(codes.includes('dependency.lag-unit'))
+  assert.ok(codes.includes('dependency.lag'))
+
+  const good = baseDocument()
+  good.tasks[1].constraintType = 'SNET'
+  good.tasks[1].constraintDate = 12
+  good.tasks[1].baselineStart = 10
+  good.tasks[1].baselineEnd = 20
+  good.dependencies[0].lag = 2
+  good.dependencies[0].lagUnit = 'workingDays'
+  assert.deepEqual(validateDocument(good), [])
+})
+
+test('captureBaseline snapshots resolved task and summary baseline dates without mutation', () => {
+  const input = baseDocument()
+  const snapped = captureBaseline(input)
+
+  assert.equal(input.tasks[1].baselineStart, undefined)
+  const parent = snapped.tasks.find((t) => t.id === 'parent')
+  const design = snapped.tasks.find((t) => t.id === 'design')
+  const milestone = snapped.tasks.find((t) => t.id === 'milestone')
+  assert.equal(design.baselineStart, 10)
+  assert.equal(design.baselineEnd, 20)
+  assert.equal(parent.baselineStart, 10)
+  assert.equal(parent.baselineEnd, 20)
+  assert.equal(milestone.baselineStart, 20)
+  assert.equal(milestone.baselineEnd, 20)
+  assert.deepEqual(validateDocument(snapped), [])
 })
 
 test('batch command applies multiple edits as one undoable atomic transaction', () => {
@@ -185,6 +257,90 @@ test('batch command applies multiple edits as one undoable atomic transaction', 
   assert.equal(store.getSnapshot().document.tasks.find((t) => t.id === 'design').progress, 0.5)
 })
 
+test('task.move reorders siblings, reparents, outdents to root, and rejects cycles atomically', () => {
+  const doc = baseDocument()
+  doc.tasks.push({ id: 'qa', kind: 'task', name: 'QA', parentId: 'parent', start: 20, end: 25 })
+  const store = createGanttStore(doc)
+
+  // Reorder qa before design
+  const moved = store.dispatch({ type: 'task.move', taskId: 'qa', beforeTaskId: 'design' })
+  assert.equal(moved.accepted, true)
+  assert.deepEqual(
+    moved.state.document.tasks.filter((t) => t.parentId === 'parent').map((t) => t.id),
+    ['qa', 'design'],
+  )
+
+  // Outdent qa to root after milestone
+  const outdented = store.dispatch({ type: 'task.move', taskId: 'qa', parentId: null, afterTaskId: 'milestone' })
+  assert.equal(outdented.accepted, true)
+  assert.equal(outdented.state.document.tasks.find((t) => t.id === 'qa').parentId, undefined)
+  assert.deepEqual(outdented.state.document.tasks.map((t) => t.id), ['parent', 'design', 'milestone', 'qa'])
+
+  // Reject moving parent under its own child (cycle)
+  const bad = store.dispatch({ type: 'task.move', taskId: 'parent', parentId: 'design' })
+  assert.equal(bad.accepted, false)
+  assert.ok(bad.diagnostics.some((d) => d.code === 'task.parent-cycle'))
+
+  // Undo restores previous move in one step
+  assert.equal(store.undo(), true)
+  assert.equal(store.getSnapshot().document.tasks.find((t) => t.id === 'qa').parentId, 'parent')
+})
+
+test('validates ALAP/SNLT/FNET constraints, negative lag (lead), deadlines, and manuallyScheduled', () => {
+  const doc = baseDocument()
+  doc.tasks[1].constraintType = 'ALAP'
+  doc.tasks[1].deadline = 22
+  doc.tasks[1].manuallyScheduled = true
+  doc.dependencies[0].lag = -2
+  doc.dependencies[0].lagUnit = 'workingDays'
+  assert.deepEqual(validateDocument(doc), [])
+
+  doc.tasks[1].deadline = -5
+  doc.tasks[1].manuallyScheduled = 'yes'
+  doc.dependencies[0].lag = -1.5
+  const codes = validateDocument(doc).map((d) => d.code)
+  assert.ok(codes.includes('task.deadline'))
+  assert.ok(codes.includes('task.manually-scheduled'))
+  assert.ok(codes.includes('dependency.lag'))
+})
+
+test('captureBaseline supports named multi-baselines without mutating input', () => {
+  const input = baseDocument()
+  const v1 = captureBaseline(input, { id: 'orig', label: 'Original Plan', capturedAt: 1000 })
+  assert.equal(input.tasks[1].baselines, undefined)
+  assert.equal(v1.tasks.find((t) => t.id === 'design').baselines[0].id, 'orig')
+
+  v1.tasks.find((t) => t.id === 'design').end = 25
+  const v2 = captureBaseline(v1, { id: 'rev1', label: 'Revision 1', capturedAt: 2000 })
+  assert.equal(v2.tasks.find((t) => t.id === 'design').baselines.length, 2)
+  assert.equal(v2.tasks.find((t) => t.id === 'design').baselines[1].end, 25)
+  assert.deepEqual(validateDocument(v2), [])
+})
+
+test('resource and assignment commands validate references and cascade on delete', () => {
+  const store = createGanttStore(baseDocument())
+  assert.equal(store.dispatch({ type: 'resource.create', resource: { id: 'dev-1', name: 'Alice', maxUnits: 1 } }).accepted, true)
+  assert.equal(store.dispatch({ type: 'assignment.create', assignment: { id: 'a1', taskId: 'design', resourceId: 'dev-1', units: 1 } }).accepted, true)
+
+  const badAssign = store.dispatch({ type: 'assignment.create', assignment: { id: 'a2', taskId: 'design', resourceId: 'missing', units: 1 } })
+  assert.equal(badAssign.accepted, false)
+  assert.ok(badAssign.diagnostics.some((d) => d.code === 'assignment.resource-missing'))
+
+  // Update units
+  assert.equal(store.dispatch({ type: 'assignment.update', assignmentId: 'a1', patch: { units: 0.5 } }).accepted, true)
+  assert.equal(store.getSnapshot().document.assignments[0].units, 0.5)
+
+  // Deleting resource cascades its assignments
+  assert.equal(store.dispatch({ type: 'resource.delete', resourceId: 'dev-1' }).accepted, true)
+  assert.equal(store.getSnapshot().document.assignments.length, 0)
+  assert.equal(store.undo(), true)
+  assert.equal(store.getSnapshot().document.assignments.length, 1)
+
+  // Deleting task cascades its assignments
+  assert.equal(store.dispatch({ type: 'task.delete', taskId: 'design' }).accepted, true)
+  assert.equal(store.getSnapshot().document.assignments.length, 0)
+})
+
 test('accepts FS, SS, FF, and SF dependency types', () => {
   const doc = baseDocument()
   doc.tasks.push(
@@ -206,16 +362,20 @@ test('exports the exact same public API from ESM and CommonJS', async () => {
     'createGanttStore',
     'validateDocument',
     'normalizeDocument',
+    'captureBaseline',
     'isTaskId',
     'createTimelineScale',
     'distanceInPixels',
     'timeAtPixels',
     'generateTimelineTicks',
     'flattenVisibleTasks',
+    'computeWbsCodes',
     'datedTaskRange',
     'layoutGantt',
     'createWorkingCalendar',
     'scheduleDocument',
+    'summarizeSchedule',
+    'computeResourceLoad',
   ]
   for (const name of expected) {
     assert.equal(typeof esm[name], 'function', `ESM missing ${name}`)

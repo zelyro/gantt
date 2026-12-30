@@ -12,6 +12,9 @@ const required = [
   'specs/013-timeline-layout.md',
   'specs/014-scheduling-critical-path.md',
   'specs/015-live-demo.md',
+  'specs/016-constraints-lag-baseline-history.md',
+  'specs/017-complete-scheduling-wbs.md',
+  'specs/018-calendars-resources-baselines.md',
   '.github/workflows/ci.yml',
   '.github/workflows/publish.yml',
   'src/core.mjs',
@@ -32,7 +35,7 @@ for (const relative of required) {
 
 const pkg = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8'))
 if (pkg.name !== '@zelyro/gantt') throw new Error('Unexpected package name')
-if (pkg.version !== '0.1.0') throw new Error('Package version must be 0.1.0')
+if (pkg.version !== '0.4.0') throw new Error('Package version must be 0.4.0')
 if (pkg.dependencies && Object.keys(pkg.dependencies).length > 0) {
   throw new Error('Core package must have zero runtime dependencies')
 }
@@ -42,16 +45,20 @@ const expectedExports = [
   'createGanttStore',
   'validateDocument',
   'normalizeDocument',
+  'captureBaseline',
   'isTaskId',
   'createTimelineScale',
   'distanceInPixels',
   'timeAtPixels',
   'generateTimelineTicks',
   'flattenVisibleTasks',
+  'computeWbsCodes',
   'datedTaskRange',
   'layoutGantt',
   'createWorkingCalendar',
   'scheduleDocument',
+  'summarizeSchedule',
+  'computeResourceLoad',
 ]
 for (const name of expectedExports) {
   if (!dts.includes(`export function ${name}(`)) {

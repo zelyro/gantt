@@ -118,10 +118,34 @@ function createWorkingCalendar(options = {}) {
     }
   }
 
+  const exceptions = []
+  for (const ex of options.exceptions ?? []) {
+    if (!ex || typeof ex !== 'object' || typeof ex.isWorking !== 'boolean') continue
+    const startKey = typeof ex.start === 'string'
+      ? ex.start.slice(0, 10)
+      : Number.isFinite(ex.start)
+        ? schedDateKey(ex.start, timeZone)
+        : null
+    const endKey = typeof ex.end === 'string'
+      ? ex.end.slice(0, 10)
+      : Number.isFinite(ex.end)
+        ? schedDateKey(ex.end, timeZone)
+        : startKey
+    if (startKey && endKey) {
+      exceptions.push({ startKey, endKey, isWorking: ex.isWorking })
+    }
+  }
+
   const isWorkingDay = (epoch) => {
     const p = schedZonedParts(epoch, timeZone)
-    if (!workingDays.has(p.weekday)) return false
     const key = `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`
+    // Later matching exceptions override earlier exceptions, holidays, and weekday defaults
+    let overridden = null
+    for (const ex of exceptions) {
+      if (key >= ex.startKey && key <= ex.endKey) overridden = ex.isWorking
+    }
+    if (overridden !== null) return overridden
+    if (!workingDays.has(p.weekday)) return false
     return !holidayKeys.has(key)
   }
 
@@ -240,6 +264,24 @@ function schedTopologicalSort(taskIds, outgoing) {
   return order
 }
 
+function schedAddLag(epoch, dep, calendar, dir = 1) {
+  const lag = dep.lag ?? 0
+  if (lag === 0) return epoch
+  if (dep.lagUnit === 'workingDays') {
+    if (calendar) return calendar.addWorkingDays(epoch, dir * lag)
+    return epoch + dir * lag * SCHEDULE_DAY_MS
+  }
+  return epoch + dir * lag
+}
+
+function schedLagGap(base, target, calendar) {
+  if (calendar) {
+    if (target <= base) return 0
+    return calendar.diffWorkingDays(base, target) * SCHEDULE_DAY_MS
+  }
+  return target - base
+}
+
 function scheduleDocument(input, options = {}) {
   const diagnostics = validateDocument(input)
   if (diagnostics.length) {
@@ -256,11 +298,47 @@ function scheduleDocument(input, options = {}) {
   }
 
   const document = normalizeDocument(input)
-  const calendar = options.calendar ?? null
+  const calendarRegistry = new Map()
+  if (Array.isArray(document.calendars)) {
+    for (const def of document.calendars) {
+      calendarRegistry.set(def.id, createWorkingCalendar(def))
+    }
+  }
+  if (options.calendars instanceof Map) {
+    for (const [cid, cal] of options.calendars.entries()) calendarRegistry.set(cid, cal)
+  } else if (options.calendars && typeof options.calendars === 'object') {
+    for (const [cid, cal] of Object.entries(options.calendars)) calendarRegistry.set(cid, cal)
+  }
+  const projectCalendar =
+    document.project?.calendarId && calendarRegistry.has(document.project.calendarId)
+      ? calendarRegistry.get(document.project.calendarId)
+      : null
+  const calendar = options.calendar ?? projectCalendar ?? null
   const defaultDurationMs = options.defaultDurationMs ?? SCHEDULE_DAY_MS
   const floatTolerance = options.floatTolerance ?? 0
+  const selectedBaselineId = options.baselineId
 
   const taskById = new Map(document.tasks.map((t) => [t.id, t]))
+  const taskCal = (id) => {
+    const task = taskById.get(id)
+    if (task?.calendarId && calendarRegistry.has(task.calendarId)) {
+      return calendarRegistry.get(task.calendarId)
+    }
+    return calendar
+  }
+  const getTaskBaseline = (task) => {
+    if (selectedBaselineId && Array.isArray(task.baselines)) {
+      const match = task.baselines.find((b) => b.id === selectedBaselineId)
+      if (match) return { start: match.start, end: match.end }
+    }
+    if (Number.isFinite(task.baselineStart) || Number.isFinite(task.baselineEnd)) {
+      return {
+        start: task.baselineStart ?? task.baselineEnd,
+        end: task.baselineEnd ?? task.baselineStart,
+      }
+    }
+    return null
+  }
   const childrenById = new Map()
   for (const task of document.tasks) {
     const key = task.parentId ?? null
@@ -291,8 +369,12 @@ function scheduleDocument(input, options = {}) {
   const explicitStarts = document.tasks
     .filter((t) => schedulableSet.has(t.id) && Number.isFinite(t.start))
     .map((t) => t.start)
+  const hasExplicitProjectStart = Number.isFinite(options.projectStart)
   const fallbackStart =
-    options.projectStart ?? (explicitStarts.length ? Math.min(...explicitStarts) : 0)
+    hasExplicitProjectStart ? options.projectStart : (explicitStarts.length ? Math.min(...explicitStarts) : 0)
+  const minStartBound = hasExplicitProjectStart
+    ? (calendar ? calendar.nextWorkingDay(options.projectStart) : options.projectStart)
+    : 0
 
   const origById = new Map()
   const wdDuration = new Map()
@@ -306,13 +388,14 @@ function scheduleDocument(input, options = {}) {
     } else if (Number.isFinite(task.start) && Number.isFinite(task.end)) {
       const dur = Math.max(0, task.end - task.start)
       elapsedDuration.set(id, dur)
-      if (calendar) {
-        const diff = calendar.diffWorkingDays(task.start, task.end)
+      const cal = taskCal(id)
+      if (cal) {
+        const diff = cal.diffWorkingDays(task.start, task.end)
         wdDuration.set(id, diff > 0 ? diff : dur > 0 ? Math.max(1, Math.round(dur / SCHEDULE_DAY_MS)) : 0)
       }
     } else {
       elapsedDuration.set(id, defaultDurationMs)
-      if (calendar) {
+      if (taskCal(id)) {
         wdDuration.set(id, Math.max(1, Math.round(defaultDurationMs / SCHEDULE_DAY_MS)))
       }
     }
@@ -320,46 +403,138 @@ function scheduleDocument(input, options = {}) {
 
   const es = new Map()
   const ef = new Map()
+  const violatedConstraints = new Set()
+  const scheduleDiagnostics = []
 
   const finishFromStart = (id, start) => {
     const task = taskById.get(id)
     if (task.kind === 'milestone') return start
-    if (calendar) return calendar.addWorkingDays(start, wdDuration.get(id))
+    const cal = taskCal(id)
+    if (cal) return cal.addWorkingDays(start, wdDuration.get(id))
     return start + elapsedDuration.get(id)
   }
 
   const startFromFinish = (id, finish) => {
     const task = taskById.get(id)
     if (task.kind === 'milestone') return finish
-    if (calendar) return calendar.addWorkingDays(finish, -wdDuration.get(id))
+    const cal = taskCal(id)
+    if (cal) return cal.addWorkingDays(finish, -wdDuration.get(id))
     return finish - elapsedDuration.get(id)
   }
 
   // Forward pass
   for (const id of order) {
     const task = taskById.get(id)
+    const cal = taskCal(id)
+    const isManual = task.manuallyScheduled === true
     let start = Number.isFinite(task.start)
       ? task.start
       : Number.isFinite(task.end)
         ? startFromFinish(id, task.end)
         : fallbackStart
 
-    if (calendar) start = calendar.nextWorkingDay(start)
+    if (cal && !isManual) start = cal.nextWorkingDay(start)
+
+    const hasIncoming = incoming.get(id).length > 0
+    let depRequiredStart = -Infinity
 
     for (const dep of incoming.get(id)) {
       const predES = es.get(dep.predecessorId)
       const predEF = ef.get(dep.predecessorId)
-      const lag = dep.lag ?? 0
       let requiredStart = start
-      if (dep.type === 'FS') requiredStart = predEF + lag
-      else if (dep.type === 'SS') requiredStart = predES + lag
-      else if (dep.type === 'FF') requiredStart = startFromFinish(id, predEF + lag)
-      else if (dep.type === 'SF') requiredStart = startFromFinish(id, predES + lag)
-      if (calendar) requiredStart = calendar.nextWorkingDay(requiredStart)
-      if (requiredStart > start) start = requiredStart
+      if (dep.type === 'FS') requiredStart = schedAddLag(predEF, dep, cal, 1)
+      else if (dep.type === 'SS') requiredStart = schedAddLag(predES, dep, cal, 1)
+      else if (dep.type === 'FF') requiredStart = startFromFinish(id, schedAddLag(predEF, dep, cal, 1))
+      else if (dep.type === 'SF') requiredStart = startFromFinish(id, schedAddLag(predES, dep, cal, 1))
+      if ((dep.lag ?? 0) < 0 && requiredStart < minStartBound) {
+        requiredStart = minStartBound
+        scheduleDiagnostics.push({
+          code: 'schedule.lead-clamped',
+          message: `Lead time on dependency ${dep.id} pushed task ${id} before ${hasExplicitProjectStart ? 'projectStart' : 'epoch 0'}; clamped`,
+          severity: 'warning',
+          taskIds: [id],
+          dependencyIds: [dep.id],
+        })
+      }
+      if (cal) requiredStart = cal.nextWorkingDay(requiredStart)
+      if (requiredStart > depRequiredStart) depRequiredStart = requiredStart
+      if (!isManual && requiredStart > start) start = requiredStart
+    }
+
+    if (isManual) {
+      if (hasIncoming && depRequiredStart > start) {
+        violatedConstraints.add(id)
+        scheduleDiagnostics.push({
+          code: 'schedule.constraint-conflict',
+          message: `Manually scheduled task ${id} starts earlier than required by predecessor dependencies`,
+          severity: 'warning',
+          taskIds: [id],
+        })
+      }
+      const end = Number.isFinite(task.end) ? task.end : finishFromStart(id, start)
+      es.set(id, start)
+      ef.set(id, end)
+      continue
+    }
+
+    const cType = task.constraintType ?? 'ASAP'
+    if (cType === 'SNET' && Number.isFinite(task.constraintDate)) {
+      const target = cal ? cal.nextWorkingDay(task.constraintDate) : task.constraintDate
+      if (start < target) start = target
+    } else if (cType === 'FNET' && Number.isFinite(task.constraintDate)) {
+      const targetStart = startFromFinish(id, task.constraintDate)
+      const adjusted = cal ? cal.nextWorkingDay(targetStart) : targetStart
+      if (start < adjusted) start = adjusted
+    } else if (cType === 'MSO' && Number.isFinite(task.constraintDate)) {
+      const target = cal ? cal.nextWorkingDay(task.constraintDate) : task.constraintDate
+      if (hasIncoming && depRequiredStart > target) {
+        start = depRequiredStart
+        violatedConstraints.add(id)
+        scheduleDiagnostics.push({
+          code: 'schedule.constraint-conflict',
+          message: `Task ${id} cannot start on its MSO constraint date due to predecessor dependencies`,
+          severity: 'warning',
+          taskIds: [id],
+        })
+      } else {
+        start = target
+      }
+    } else if (cType === 'MFO' && Number.isFinite(task.constraintDate)) {
+      const targetFinish = task.constraintDate
+      const targetStart = startFromFinish(id, targetFinish)
+      if (hasIncoming && depRequiredStart > targetStart) {
+        start = depRequiredStart
+        violatedConstraints.add(id)
+        scheduleDiagnostics.push({
+          code: 'schedule.constraint-conflict',
+          message: `Task ${id} cannot finish on its MFO constraint date due to predecessor dependencies`,
+          severity: 'warning',
+          taskIds: [id],
+        })
+      } else {
+        start = targetStart
+      }
+    } else if (cType === 'SNLT' && Number.isFinite(task.constraintDate) && start > task.constraintDate) {
+      violatedConstraints.add(id)
+      scheduleDiagnostics.push({
+        code: 'schedule.constraint-conflict',
+        message: `Task ${id} starts after its SNLT constraint date`,
+        severity: 'warning',
+        taskIds: [id],
+      })
     }
 
     const end = finishFromStart(id, start)
+    if (cType === 'FNLT' && Number.isFinite(task.constraintDate) && end > task.constraintDate) {
+      violatedConstraints.add(id)
+      scheduleDiagnostics.push({
+        code: 'schedule.constraint-conflict',
+        message: `Task ${id} finishes after its FNLT constraint date`,
+        severity: 'warning',
+        taskIds: [id],
+      })
+    }
+
     es.set(id, start)
     ef.set(id, end)
   }
@@ -376,29 +551,51 @@ function scheduleDocument(input, options = {}) {
   for (let i = order.length - 1; i >= 0; i--) {
     const id = order[i]
     const task = taskById.get(id)
+    const cal = taskCal(id)
     let lateFinish = horizon
     let lateStart = startFromFinish(id, lateFinish)
 
     for (const dep of outgoing.get(id)) {
       const succLS = ls.get(dep.successorId)
       const succLF = lf.get(dep.successorId)
-      const lag = dep.lag ?? 0
       let candLF = lateFinish
       if (dep.type === 'FS') {
-        const raw = succLS - lag
-        candLF = calendar && calendar.diffWorkingDays(ef.get(id), raw) === 0 && ef.get(id) <= raw
+        const raw = schedAddLag(succLS, dep, cal, -1)
+        candLF = cal && cal.diffWorkingDays(ef.get(id), raw) === 0 && ef.get(id) <= raw
           ? ef.get(id)
           : raw
       } else if (dep.type === 'SS') {
-        const rawLS = succLS - lag
-        candLF = finishFromStart(id, calendar && calendar.diffWorkingDays(es.get(id), rawLS) === 0 && es.get(id) <= rawLS ? es.get(id) : rawLS)
+        const rawLS = schedAddLag(succLS, dep, cal, -1)
+        candLF = finishFromStart(id, cal && cal.diffWorkingDays(es.get(id), rawLS) === 0 && es.get(id) <= rawLS ? es.get(id) : rawLS)
       } else if (dep.type === 'FF') {
-        candLF = succLF - lag
+        candLF = schedAddLag(succLF, dep, cal, -1)
       } else if (dep.type === 'SF') {
-        candLF = finishFromStart(id, succLF - lag)
+        candLF = finishFromStart(id, schedAddLag(succLF, dep, cal, -1))
       }
       if (candLF < lateFinish) {
         lateFinish = candLF
+        lateStart = startFromFinish(id, lateFinish)
+      }
+    }
+
+    const cType = task.manuallyScheduled === true ? 'ASAP' : (task.constraintType ?? 'ASAP')
+    if (cType === 'MSO' && Number.isFinite(task.constraintDate)) {
+      const target = cal ? cal.nextWorkingDay(task.constraintDate) : task.constraintDate
+      const maxLF = finishFromStart(id, target)
+      if (maxLF < lateFinish) {
+        lateFinish = maxLF
+        lateStart = startFromFinish(id, lateFinish)
+      }
+    } else if (cType === 'SNLT' && Number.isFinite(task.constraintDate)) {
+      const maxLS = cal ? cal.previousWorkingDay(task.constraintDate) : task.constraintDate
+      const maxLF = finishFromStart(id, maxLS)
+      if (maxLF < lateFinish) {
+        lateFinish = maxLF
+        lateStart = startFromFinish(id, lateFinish)
+      }
+    } else if ((cType === 'FNLT' || cType === 'MFO') && Number.isFinite(task.constraintDate)) {
+      if (task.constraintDate < lateFinish) {
+        lateFinish = task.constraintDate
         lateStart = startFromFinish(id, lateFinish)
       }
     }
@@ -408,13 +605,28 @@ function scheduleDocument(input, options = {}) {
     lf.set(id, lateFinish)
   }
 
+  // Apply ALAP (As Late As Possible) shift within backward-pass bounds
   for (const id of order) {
+    const task = taskById.get(id)
+    if (task.manuallyScheduled !== true && task.constraintType === 'ALAP') {
+      const lateStart = ls.get(id)
+      const lateFinish = lf.get(id)
+      if (lateStart > es.get(id)) {
+        es.set(id, lateStart)
+        ef.set(id, lateFinish)
+      }
+    }
+  }
+
+  for (const id of order) {
+    const task = taskById.get(id)
+    const cal = taskCal(id)
     const earlyStart = es.get(id)
     const earlyFinish = ef.get(id)
     const lateStart = ls.get(id)
     const lateFinish = lf.get(id)
-    const totalFloat = calendar
-      ? Math.max(0, calendar.diffWorkingDays(earlyFinish, lateFinish) * SCHEDULE_DAY_MS)
+    const totalFloat = cal
+      ? Math.max(0, cal.diffWorkingDays(earlyFinish, lateFinish) * SCHEDULE_DAY_MS)
       : Math.max(0, lateFinish - earlyFinish)
 
     let freeFloat = totalFloat
@@ -422,23 +634,19 @@ function scheduleDocument(input, options = {}) {
     if (outs.length) {
       freeFloat = Infinity
       for (const dep of outs) {
-        const lag = dep.lag ?? 0
-        let gap = 0
-        if (dep.type === 'FS') gap = es.get(dep.successorId) - (earlyFinish + lag)
-        else if (dep.type === 'SS') gap = es.get(dep.successorId) - (earlyStart + lag)
-        else if (dep.type === 'FF') gap = ef.get(dep.successorId) - (earlyFinish + lag)
-        else if (dep.type === 'SF') gap = ef.get(dep.successorId) - (earlyStart + lag)
-        if (calendar && gap > 0) {
-          const base = dep.type === 'FS' || dep.type === 'FF' ? earlyFinish + lag : earlyStart + lag
-          const target = dep.type === 'FS' || dep.type === 'SS' ? es.get(dep.successorId) : ef.get(dep.successorId)
-          gap = calendar.diffWorkingDays(base, target) * SCHEDULE_DAY_MS
-        }
+        const base = dep.type === 'FS' || dep.type === 'FF'
+          ? schedAddLag(earlyFinish, dep, cal, 1)
+          : schedAddLag(earlyStart, dep, cal, 1)
+        const target = dep.type === 'FS' || dep.type === 'SS'
+          ? es.get(dep.successorId)
+          : ef.get(dep.successorId)
+        const gap = schedLagGap(base, target, cal)
         if (gap < freeFloat) freeFloat = gap
       }
       freeFloat = Math.max(0, freeFloat)
     }
 
-    metrics[id] = {
+    const entry = {
       earlyStart,
       earlyFinish,
       lateStart,
@@ -446,8 +654,27 @@ function scheduleDocument(input, options = {}) {
       totalFloat,
       freeFloat,
       duration: earlyFinish - earlyStart,
-      isCritical: totalFloat <= floatTolerance,
+      isCritical: totalFloat <= floatTolerance || violatedConstraints.has(id),
     }
+    if (violatedConstraints.has(id)) entry.constraintViolated = true
+    const taskBase = getTaskBaseline(task)
+    if (taskBase) {
+      entry.startVariance = earlyStart - taskBase.start
+      entry.endVariance = earlyFinish - taskBase.end
+    }
+    if (Number.isFinite(task.deadline)) {
+      entry.deadlineVariance = earlyFinish - task.deadline
+      entry.deadlineMissed = earlyFinish > task.deadline
+      if (entry.deadlineMissed) {
+        scheduleDiagnostics.push({
+          code: 'schedule.deadline-missed',
+          message: `Task ${id} finishes after its deadline`,
+          severity: 'warning',
+          taskIds: [id],
+        })
+      }
+    }
+    metrics[id] = entry
   }
 
   // Apply computed dates to cloned document leaf tasks and track shifts
@@ -472,6 +699,11 @@ function scheduleDocument(input, options = {}) {
 
   // Roll up summary tasks bottom-up
   const visitedSummary = new Set()
+  const resolvedBaseById = new Map()
+  for (const task of document.tasks) {
+    const base = getTaskBaseline(task)
+    if (base) resolvedBaseById.set(task.id, base)
+  }
   const rollupSummary = (task) => {
     if (visitedSummary.has(task.id)) return
     const children = childrenById.get(task.id) || []
@@ -490,7 +722,7 @@ function scheduleDocument(input, options = {}) {
       const isCritical = childMetrics.some((m) => m.isCritical)
       task.start = start
       task.end = end
-      metrics[task.id] = {
+      const summaryMetrics = {
         earlyStart: start,
         earlyFinish: end,
         lateStart,
@@ -500,6 +732,29 @@ function scheduleDocument(input, options = {}) {
         duration: end - start,
         isCritical,
       }
+      if (childMetrics.some((m) => m.constraintViolated)) summaryMetrics.constraintViolated = true
+      const ownBase = resolvedBaseById.get(task.id)
+      const childBases = children.map((c) => resolvedBaseById.get(c.id)).filter(Boolean)
+      const bStart = ownBase ? ownBase.start : childBases.length ? Math.min(...childBases.map((b) => b.start)) : undefined
+      const bEnd = ownBase ? ownBase.end : childBases.length ? Math.max(...childBases.map((b) => b.end)) : undefined
+      if (Number.isFinite(bStart) && Number.isFinite(bEnd)) {
+        resolvedBaseById.set(task.id, { start: bStart, end: bEnd })
+      }
+      if (Number.isFinite(bStart)) summaryMetrics.startVariance = start - bStart
+      if (Number.isFinite(bEnd)) summaryMetrics.endVariance = end - bEnd
+      if (Number.isFinite(task.deadline)) {
+        summaryMetrics.deadlineVariance = end - task.deadline
+        summaryMetrics.deadlineMissed = end > task.deadline
+        if (summaryMetrics.deadlineMissed) {
+          scheduleDiagnostics.push({
+            code: 'schedule.deadline-missed',
+            message: `Task ${task.id} finishes after its deadline`,
+            severity: 'warning',
+            taskIds: [task.id],
+          })
+        }
+      }
+      metrics[task.id] = summaryMetrics
       let totalWeight = 0
       let weightedProgress = 0
       for (const child of children) {
@@ -528,25 +783,15 @@ function scheduleDocument(input, options = {}) {
     const pm = metrics[dep.predecessorId]
     const sm = metrics[dep.successorId]
     if (!pm?.isCritical || !sm?.isCritical) continue
-    const lag = dep.lag ?? 0
-    let tight = false
-    if (dep.type === 'FS') {
-      tight = calendar
-        ? calendar.diffWorkingDays(pm.earlyFinish + lag, sm.earlyStart) === 0
-        : Math.abs(sm.earlyStart - (pm.earlyFinish + lag)) <= floatTolerance
-    } else if (dep.type === 'SS') {
-      tight = calendar
-        ? calendar.diffWorkingDays(pm.earlyStart + lag, sm.earlyStart) === 0
-        : Math.abs(sm.earlyStart - (pm.earlyStart + lag)) <= floatTolerance
-    } else if (dep.type === 'FF') {
-      tight = calendar
-        ? calendar.diffWorkingDays(pm.earlyFinish + lag, sm.earlyFinish) === 0
-        : Math.abs(sm.earlyFinish - (pm.earlyFinish + lag)) <= floatTolerance
-    } else if (dep.type === 'SF') {
-      tight = calendar
-        ? calendar.diffWorkingDays(pm.earlyStart + lag, sm.earlyFinish) === 0
-        : Math.abs(sm.earlyFinish - (pm.earlyStart + lag)) <= floatTolerance
-    }
+    const base = dep.type === 'FS' || dep.type === 'FF'
+      ? schedAddLag(pm.earlyFinish, dep, calendar, 1)
+      : schedAddLag(pm.earlyStart, dep, calendar, 1)
+    const target = dep.type === 'FS' || dep.type === 'SS'
+      ? sm.earlyStart
+      : sm.earlyFinish
+    const tight = calendar
+      ? calendar.diffWorkingDays(base, target) === 0
+      : Math.abs(target - base) <= floatTolerance
     if (tight) criticalDependencyIds.push(dep.id)
   }
 
@@ -558,11 +803,162 @@ function scheduleDocument(input, options = {}) {
     metrics,
     projectStart,
     projectEnd,
-    diagnostics: [],
+    diagnostics: scheduleDiagnostics,
   }
+}
+
+function summarizeSchedule(document, scheduleResult) {
+  const tasks = document?.tasks ?? []
+  const metrics = scheduleResult?.metrics ?? {}
+  let taskCount = 0
+  let summaryCount = 0
+  let milestoneCount = 0
+  let totalWeight = 0
+  let weightedProgress = 0
+  let leafProgressSum = 0
+  let leafCount = 0
+  let criticalCount = 0
+  let slippedCount = 0
+  let deadlineMissedCount = 0
+  let constraintConflictCount = 0
+
+  for (const task of tasks) {
+    const m = metrics[task.id]
+    if (task.kind === 'summary') {
+      summaryCount += 1
+    } else {
+      leafCount += 1
+      if (task.kind === 'milestone') milestoneCount += 1
+      else taskCount += 1
+      const dur = Math.max(0, (m?.earlyFinish ?? task.end ?? 0) - (m?.earlyStart ?? task.start ?? 0))
+      const prog = task.progress ?? 0
+      totalWeight += dur
+      weightedProgress += dur * prog
+      leafProgressSum += prog
+      if (m?.isCritical) criticalCount += 1
+      if (Number.isFinite(m?.endVariance) && m.endVariance > 0) slippedCount += 1
+      if (m?.constraintViolated) constraintConflictCount += 1
+    }
+    if (m?.deadlineMissed) deadlineMissedCount += 1
+  }
+
+  return {
+    totalTasks: tasks.length,
+    taskCount,
+    summaryCount,
+    milestoneCount,
+    dependencyCount: (document?.dependencies ?? []).length,
+    overallProgress: totalWeight > 0 ? weightedProgress / totalWeight : leafCount > 0 ? leafProgressSum / leafCount : 0,
+    criticalCount,
+    criticalRatio: leafCount > 0 ? criticalCount / leafCount : 0,
+    slippedCount,
+    deadlineMissedCount,
+    constraintConflictCount,
+  }
+}
+
+function computeResourceLoad(document, options = {}) {
+  const resources = Array.isArray(document?.resources) ? document.resources : []
+  const assignments = Array.isArray(document?.assignments) ? document.assignments : []
+  const tasksById = new Map((document?.tasks ?? []).map((t) => [t.id, t]))
+
+  const calMap = new Map()
+  if (Array.isArray(document?.calendars)) {
+    for (const def of document.calendars) calMap.set(def.id, createWorkingCalendar(def))
+  }
+  if (options.calendars instanceof Map) {
+    for (const [id, cal] of options.calendars.entries()) calMap.set(id, cal)
+  } else if (options.calendars && typeof options.calendars === 'object') {
+    for (const [id, cal] of Object.entries(options.calendars)) calMap.set(id, cal)
+  }
+  const defaultCal =
+    options.calendar ??
+    (document?.project?.calendarId && calMap.has(document.project.calendarId)
+      ? calMap.get(document.project.calendarId)
+      : createWorkingCalendar({ workingDays: [1, 2, 3, 4, 5], timeZone: document?.project?.timeZone ?? 'UTC' }))
+
+  let start = options.range?.start
+  let end = options.range?.end
+  if (!Number.isFinite(start) || !Number.isFinite(end)) {
+    const dated = (document?.tasks ?? []).filter((t) => t.kind !== 'summary' && Number.isFinite(t.start) && Number.isFinite(t.end))
+    if (dated.length) {
+      start = Math.min(...dated.map((t) => t.start))
+      end = Math.max(...dated.map((t) => t.end))
+    } else {
+      start = 0
+      end = SCHEDULE_DAY_MS
+    }
+  }
+  const tz = defaultCal.timeZone ?? 'UTC'
+  const dayStart = schedDayStart(start, tz)
+  const dayEnd = schedDayStart(end, tz) > dayStart ? schedDayStart(end, tz) : dayStart + SCHEDULE_DAY_MS
+
+  const byResource = new Map()
+  for (const res of resources) byResource.set(res.id, [])
+  for (const a of assignments) {
+    if (byResource.has(a.resourceId)) byResource.get(a.resourceId).push(a)
+  }
+
+  const out = {}
+  for (const res of resources) {
+    const cal = (res.calendarId && calMap.get(res.calendarId)) || defaultCal
+    const maxUnits = Number.isFinite(res.maxUnits) ? res.maxUnits : 1
+    const resAssignments = byResource.get(res.id) || []
+    const days = []
+    let peakUnits = 0
+    let overallocatedDays = 0
+    let cursor = dayStart
+    let guard = 0
+    while (cursor < dayEnd) {
+      const nextCursor = schedAddCalendarDays(cursor, 1, tz)
+      const working = cal.isWorkingDay(cursor)
+      const taskIds = []
+      let assignedUnits = 0
+      if (working) {
+        for (const a of resAssignments) {
+          const task = tasksById.get(a.taskId)
+          if (!task || !Number.isFinite(task.start) || !Number.isFinite(task.end)) continue
+          const active = task.kind === 'milestone'
+            ? task.start >= cursor && task.start < nextCursor
+            : task.end > cursor && task.start < nextCursor
+          if (active) {
+            assignedUnits += a.units
+            if (!taskIds.includes(task.id)) taskIds.push(task.id)
+          }
+        }
+      }
+      const capacity = working ? maxUnits : 0
+      const isOverallocated = working && assignedUnits > maxUnits + 1e-9
+      if (assignedUnits > peakUnits) peakUnits = assignedUnits
+      if (isOverallocated) overallocatedDays += 1
+      days.push({
+        time: cursor,
+        date: schedDateKey(cursor, tz),
+        assignedUnits,
+        capacity,
+        isWorkingDay: working,
+        isOverallocated,
+        taskIds,
+      })
+      cursor = nextCursor
+      if (++guard > MAX_CALENDAR_GUARD) break
+    }
+    out[res.id] = {
+      resourceId: res.id,
+      name: res.name,
+      maxUnits,
+      peakUnits,
+      overallocatedDays,
+      days,
+    }
+  }
+
+  return { range: { start: dayStart, end: dayEnd }, resources: out }
 }
 
 export {
   createWorkingCalendar,
   scheduleDocument,
+  summarizeSchedule,
+  computeResourceLoad,
 }

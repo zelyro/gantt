@@ -1,5 +1,7 @@
 export type TaskKind = 'task' | 'summary' | 'milestone'
 export type DependencyType = 'FS' | 'SS' | 'FF' | 'SF'
+export type ConstraintType = 'ASAP' | 'ALAP' | 'SNET' | 'SNLT' | 'FNET' | 'FNLT' | 'MSO' | 'MFO'
+export type LagUnit = 'ms' | 'workingDays'
 export type TimelineUnit = 'day' | 'week' | 'month'
 
 export interface GanttProject {
@@ -7,6 +9,48 @@ export interface GanttProject {
   name?: string
   timeZone?: string
   locale?: string
+  calendarId?: string
+  [key: string]: unknown
+}
+
+export interface GanttBaseline {
+  id: string
+  label?: string
+  start: number
+  end: number
+  capturedAt?: number
+}
+
+export interface CalendarException {
+  start: string | number
+  end?: string | number
+  isWorking: boolean
+  label?: string
+}
+
+export interface GanttCalendarDefinition {
+  id: string
+  name?: string
+  workingDays?: number[]
+  holidays?: Array<string | number>
+  exceptions?: CalendarException[]
+  timeZone?: string
+}
+
+export interface GanttResource {
+  id: string
+  name: string
+  calendarId?: string
+  maxUnits?: number
+  costPerDay?: number
+  [key: string]: unknown
+}
+
+export interface GanttAssignment {
+  id: string
+  taskId: string
+  resourceId: string
+  units: number
   [key: string]: unknown
 }
 
@@ -18,6 +62,14 @@ export interface GanttTask {
   start?: number
   end?: number
   progress?: number
+  constraintType?: ConstraintType
+  constraintDate?: number
+  manuallyScheduled?: boolean
+  deadline?: number
+  baselineStart?: number
+  baselineEnd?: number
+  baselines?: GanttBaseline[]
+  calendarId?: string
   custom?: Record<string, unknown>
   [key: string]: unknown
 }
@@ -28,6 +80,7 @@ export interface GanttDependency {
   successorId: string
   type: DependencyType
   lag?: number
+  lagUnit?: LagUnit
   [key: string]: unknown
 }
 
@@ -36,6 +89,9 @@ export interface GanttDocument {
   project: GanttProject
   tasks: GanttTask[]
   dependencies: GanttDependency[]
+  calendars?: GanttCalendarDefinition[]
+  resources?: GanttResource[]
+  assignments?: GanttAssignment[]
 }
 
 export interface Diagnostic {
@@ -49,9 +105,22 @@ export interface Diagnostic {
 export type GanttCommand =
   | { type: 'task.create'; task: GanttTask }
   | { type: 'task.update'; taskId: string; patch: Partial<Omit<GanttTask, 'id'>> & { id?: string } }
+  | {
+      type: 'task.move'
+      taskId: string
+      parentId?: string | null
+      beforeTaskId?: string | null
+      afterTaskId?: string | null
+    }
   | { type: 'task.delete'; taskId: string; cascade?: boolean }
   | { type: 'dependency.create'; dependency: GanttDependency }
   | { type: 'dependency.delete'; dependencyId: string }
+  | { type: 'resource.create'; resource: GanttResource }
+  | { type: 'resource.update'; resourceId: string; patch: Partial<Omit<GanttResource, 'id'>> & { id?: string } }
+  | { type: 'resource.delete'; resourceId: string }
+  | { type: 'assignment.create'; assignment: GanttAssignment }
+  | { type: 'assignment.update'; assignmentId: string; patch: Partial<Omit<GanttAssignment, 'id'>> & { id?: string } }
+  | { type: 'assignment.delete'; assignmentId: string }
   | { type: 'batch'; commands: GanttCommand[] }
 
 export interface DispatchResult {
@@ -72,6 +141,8 @@ export interface GanttStore {
   dispatch(command: GanttCommand): DispatchResult
   undo(): boolean
   redo(): boolean
+  canUndo(): boolean
+  canRedo(): boolean
 }
 
 export interface TimelineScaleOptions {
@@ -139,6 +210,15 @@ export interface GanttRowLayout {
   depth: number
 }
 
+export interface GanttBarBaseline {
+  x: number
+  width: number
+}
+
+export interface GanttNamedBarBaseline extends GanttBarBaseline {
+  id: string
+}
+
 export interface GanttBarLayout {
   taskId: string
   x: number
@@ -149,6 +229,9 @@ export interface GanttBarLayout {
   progress: number
   rolledUp?: boolean
   isCritical?: boolean
+  baseline?: GanttBarBaseline
+  baselines?: GanttNamedBarBaseline[]
+  deadlineX?: number
 }
 
 export interface DependencyPoint {
@@ -169,6 +252,7 @@ export interface GanttDependencyPath {
 export interface WorkingCalendarOptions {
   workingDays?: number[]
   holidays?: Array<string | number>
+  exceptions?: CalendarException[]
   timeZone?: string
 }
 
@@ -185,10 +269,50 @@ export interface WorkingCalendar {
 
 export interface ScheduleOptions {
   calendar?: WorkingCalendar
+  calendars?: Map<string, WorkingCalendar> | Record<string, WorkingCalendar>
+  baselineId?: string
   projectStart?: number
   constraintEnd?: number
   defaultDurationMs?: number
   floatTolerance?: number
+}
+
+export interface CaptureBaselineOptions {
+  id?: string
+  label?: string
+  replaceId?: string
+  setPrimary?: boolean
+  capturedAt?: number
+}
+
+export interface ResourceLoadDay {
+  time: number
+  date: string
+  assignedUnits: number
+  capacity: number
+  isWorkingDay: boolean
+  isOverallocated: boolean
+  taskIds: string[]
+}
+
+export interface ResourceLoadEntry {
+  resourceId: string
+  name: string
+  maxUnits: number
+  peakUnits: number
+  overallocatedDays: number
+  days: ResourceLoadDay[]
+}
+
+export interface ResourceLoadOptions {
+  range?: TimeRange
+  calendar?: WorkingCalendar
+  calendars?: Map<string, WorkingCalendar> | Record<string, WorkingCalendar>
+}
+
+export interface ResourceLoadResult {
+  range: TimeRange
+  resources: Record<string, ResourceLoadEntry>
 }
 
 export interface ScheduleChange {
@@ -208,6 +332,25 @@ export interface TaskScheduleMetrics {
   freeFloat: number
   duration: number
   isCritical: boolean
+  constraintViolated?: boolean
+  startVariance?: number
+  endVariance?: number
+  deadlineVariance?: number
+  deadlineMissed?: boolean
+}
+
+export interface ScheduleSummary {
+  totalTasks: number
+  taskCount: number
+  summaryCount: number
+  milestoneCount: number
+  dependencyCount: number
+  overallProgress: number
+  criticalCount: number
+  criticalRatio: number
+  slippedCount: number
+  deadlineMissedCount: number
+  constraintConflictCount: number
 }
 
 export interface ScheduleResult {
@@ -234,6 +377,7 @@ export interface GanttLayout {
 export function isTaskId(value: unknown): value is string
 export function validateDocument(document: unknown): Diagnostic[]
 export function normalizeDocument(document: GanttDocument): GanttDocument
+export function captureBaseline(document: GanttDocument, options?: CaptureBaselineOptions): GanttDocument
 export function createGanttStore(document: GanttDocument): GanttStore
 
 export function createTimelineScale(options?: TimelineScaleOptions): TimelineScale
@@ -247,8 +391,11 @@ export function generateTimelineTicks(
 ): TimelineTick[]
 
 export function flattenVisibleTasks(tasks: GanttTask[], expanded?: Set<string>): VisibleTaskRow[]
+export function computeWbsCodes(tasks: GanttTask[]): Record<string, string>
 export function datedTaskRange(document: GanttDocument): TimeRange
 export function layoutGantt(document: GanttDocument, options?: GanttLayoutOptions): GanttLayout
 
 export function createWorkingCalendar(options?: WorkingCalendarOptions): WorkingCalendar
 export function scheduleDocument(document: GanttDocument, options?: ScheduleOptions): ScheduleResult
+export function summarizeSchedule(document: GanttDocument, scheduleResult: ScheduleResult): ScheduleSummary
+export function computeResourceLoad(document: GanttDocument, options?: ResourceLoadOptions): ResourceLoadResult

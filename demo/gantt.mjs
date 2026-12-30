@@ -1,11 +1,21 @@
 const TASK_KINDS = new Set(['task', 'summary', 'milestone'])
 const DEPENDENCY_TYPES = new Set(['FS', 'SS', 'FF', 'SF'])
+const CONSTRAINT_TYPES = new Set(['ASAP', 'ALAP', 'SNET', 'SNLT', 'FNET', 'FNLT', 'MSO', 'MFO'])
+const HARD_CONSTRAINT_TYPES = new Set(['SNET', 'SNLT', 'FNET', 'FNLT', 'MSO', 'MFO'])
+const LAG_UNITS = new Set(['ms', 'workingDays'])
 const COMMAND_TYPES = new Set([
   'task.create',
   'task.update',
+  'task.move',
   'task.delete',
   'dependency.create',
   'dependency.delete',
+  'resource.create',
+  'resource.update',
+  'resource.delete',
+  'assignment.create',
+  'assignment.update',
+  'assignment.delete',
   'batch',
 ])
 
@@ -73,6 +83,58 @@ function validateTasks(tasks) {
     }
     if (task.kind === 'milestone' && task.start !== undefined && task.end !== undefined && task.start !== task.end) {
       errors.push(diagnostic('milestone.duration', 'A milestone must have zero duration', { taskIds: [task.id] }))
+    }
+    if (task.constraintType !== undefined && !CONSTRAINT_TYPES.has(task.constraintType)) {
+      errors.push(diagnostic('task.constraint-type', `Invalid constraint type: ${task.constraintType}`, { taskIds: [task.id] }))
+    }
+    if (task.constraintDate !== undefined && (!Number.isFinite(task.constraintDate) || task.constraintDate < 0)) {
+      errors.push(diagnostic('task.constraint-date', 'Task constraintDate must be a finite epoch millisecond value', { taskIds: [task.id] }))
+    }
+    if (HARD_CONSTRAINT_TYPES.has(task.constraintType) && task.constraintDate === undefined) {
+      errors.push(diagnostic('task.constraint-date', `Constraint ${task.constraintType} requires a constraintDate`, { taskIds: [task.id] }))
+    }
+    if (task.baselineStart !== undefined && (!Number.isFinite(task.baselineStart) || task.baselineStart < 0)) {
+      errors.push(diagnostic('task.baseline-start', 'Task baselineStart must be a finite epoch millisecond value', { taskIds: [task.id] }))
+    }
+    if (task.baselineEnd !== undefined && (!Number.isFinite(task.baselineEnd) || task.baselineEnd < 0)) {
+      errors.push(diagnostic('task.baseline-end', 'Task baselineEnd must be a finite epoch millisecond value', { taskIds: [task.id] }))
+    }
+    if (task.baselineStart !== undefined && task.baselineEnd !== undefined && task.baselineEnd < task.baselineStart) {
+      errors.push(diagnostic('task.baseline-range', 'Task baselineEnd must be greater than or equal to baselineStart', { taskIds: [task.id] }))
+    }
+    if (task.kind === 'milestone' && task.baselineStart !== undefined && task.baselineEnd !== undefined && task.baselineStart !== task.baselineEnd) {
+      errors.push(diagnostic('milestone.baseline-duration', 'A milestone baseline must have zero duration', { taskIds: [task.id] }))
+    }
+    if (task.deadline !== undefined && (!Number.isFinite(task.deadline) || task.deadline < 0)) {
+      errors.push(diagnostic('task.deadline', 'Task deadline must be a finite epoch millisecond value', { taskIds: [task.id] }))
+    }
+    if (task.manuallyScheduled !== undefined && typeof task.manuallyScheduled !== 'boolean') {
+      errors.push(diagnostic('task.manually-scheduled', 'Task manuallyScheduled must be a boolean', { taskIds: [task.id] }))
+    }
+    if (task.baselines !== undefined) {
+      if (!Array.isArray(task.baselines)) {
+        errors.push(diagnostic('task.baselines', 'Task baselines must be an array', { taskIds: [task.id] }))
+      } else {
+        const bIds = new Set()
+        for (const b of task.baselines) {
+          if (!b || typeof b !== 'object' || !isTaskId(b.id)) {
+            errors.push(diagnostic('task.baseline-id', 'Every baseline must have a non-empty id', { taskIds: [task.id] }))
+            continue
+          }
+          if (bIds.has(b.id)) {
+            errors.push(diagnostic('task.baseline-duplicate-id', `Duplicate baseline id: ${b.id}`, { taskIds: [task.id] }))
+          } else {
+            bIds.add(b.id)
+          }
+          if (!Number.isFinite(b.start) || b.start < 0 || !Number.isFinite(b.end) || b.end < 0) {
+            errors.push(diagnostic('task.baseline-range', 'Baseline start and end must be finite epoch ms values', { taskIds: [task.id] }))
+          } else if (b.end < b.start) {
+            errors.push(diagnostic('task.baseline-range', 'Baseline end must be greater than or equal to start', { taskIds: [task.id] }))
+          } else if (task.kind === 'milestone' && b.start !== b.end) {
+            errors.push(diagnostic('milestone.baseline-duration', 'A milestone baseline must have zero duration', { taskIds: [task.id] }))
+          }
+        }
+      }
     }
   }
 
@@ -149,8 +211,13 @@ function validateDependencies(dependencies, tasks) {
     } else if (tasks.has(dependency.predecessorId) && tasks.has(dependency.successorId)) {
       graph.get(dependency.predecessorId).push(dependency.successorId)
     }
-    if (dependency.lag !== undefined && (!Number.isFinite(dependency.lag) || dependency.lag < 0)) {
-      errors.push(diagnostic('dependency.lag', 'Dependency lag must be a non-negative number', { dependencyIds: [dependency.id] }))
+    if (dependency.lagUnit !== undefined && !LAG_UNITS.has(dependency.lagUnit)) {
+      errors.push(diagnostic('dependency.lag-unit', `Unsupported dependency lagUnit: ${dependency.lagUnit}`, { dependencyIds: [dependency.id] }))
+    }
+    if (dependency.lag !== undefined && !Number.isFinite(dependency.lag)) {
+      errors.push(diagnostic('dependency.lag', 'Dependency lag must be a finite number', { dependencyIds: [dependency.id] }))
+    } else if (dependency.lag !== undefined && dependency.lagUnit === 'workingDays' && !Number.isInteger(dependency.lag)) {
+      errors.push(diagnostic('dependency.lag', 'Dependency lag must be an integer when lagUnit is workingDays', { dependencyIds: [dependency.id] }))
     }
   }
 
@@ -182,11 +249,113 @@ function isTaskId(value) {
   return typeof value === 'string' && value.trim().length > 0
 }
 
+function validateCalendarsAndResources(document, taskById) {
+  const errors = []
+  const calendarIds = new Set()
+  if (document.calendars !== undefined) {
+    if (!Array.isArray(document.calendars)) {
+      errors.push(diagnostic('calendars.invalid', 'calendars must be an array'))
+    } else {
+      for (const cal of document.calendars) {
+        if (!cal || typeof cal !== 'object' || !isTaskId(cal.id)) {
+          errors.push(diagnostic('calendar.id', 'Every calendar must have a non-empty id'))
+          continue
+        }
+        if (calendarIds.has(cal.id)) {
+          errors.push(diagnostic('calendar.duplicate-id', `Duplicate calendar id: ${cal.id}`))
+        } else {
+          calendarIds.add(cal.id)
+        }
+      }
+    }
+  }
+
+  if (calendarIds.size > 0) {
+    if (document.project?.calendarId !== undefined && !calendarIds.has(document.project.calendarId)) {
+      errors.push(diagnostic('project.calendar-missing', `Project calendar not found: ${document.project.calendarId}`))
+    }
+    for (const task of taskById.values()) {
+      if (task.calendarId !== undefined && !calendarIds.has(task.calendarId)) {
+        errors.push(diagnostic('task.calendar-missing', `Task calendar not found: ${task.calendarId}`, { taskIds: [task.id] }))
+      }
+    }
+  }
+
+  const resourceIds = new Set()
+  if (document.resources !== undefined) {
+    if (!Array.isArray(document.resources)) {
+      errors.push(diagnostic('resources.invalid', 'resources must be an array'))
+    } else {
+      for (const res of document.resources) {
+        if (!res || typeof res !== 'object') {
+          errors.push(diagnostic('resource.invalid', 'Every resource must be an object'))
+          continue
+        }
+        if (!isTaskId(res.id)) {
+          errors.push(diagnostic('resource.id', 'Resource id must be a non-empty string'))
+        } else if (resourceIds.has(res.id)) {
+          errors.push(diagnostic('resource.duplicate-id', `Duplicate resource id: ${res.id}`))
+        } else {
+          resourceIds.add(res.id)
+        }
+        if (typeof res.name !== 'string') {
+          errors.push(diagnostic('resource.name', 'Resource name must be a string'))
+        }
+        if (res.maxUnits !== undefined && (!Number.isFinite(res.maxUnits) || res.maxUnits < 0)) {
+          errors.push(diagnostic('resource.max-units', 'Resource maxUnits must be a non-negative finite number'))
+        }
+        if (res.costPerDay !== undefined && (!Number.isFinite(res.costPerDay) || res.costPerDay < 0)) {
+          errors.push(diagnostic('resource.cost', 'Resource costPerDay must be a non-negative finite number'))
+        }
+        if (calendarIds.size > 0 && res.calendarId !== undefined && !calendarIds.has(res.calendarId)) {
+          errors.push(diagnostic('resource.calendar-missing', `Resource calendar not found: ${res.calendarId}`))
+        }
+      }
+    }
+  }
+
+  if (document.assignments !== undefined) {
+    if (!Array.isArray(document.assignments)) {
+      errors.push(diagnostic('assignments.invalid', 'assignments must be an array'))
+    } else {
+      const aIds = new Set()
+      for (const a of document.assignments) {
+        if (!a || typeof a !== 'object') {
+          errors.push(diagnostic('assignment.invalid', 'Every assignment must be an object'))
+          continue
+        }
+        if (!isTaskId(a.id)) {
+          errors.push(diagnostic('assignment.id', 'Assignment id must be a non-empty string'))
+        } else if (aIds.has(a.id)) {
+          errors.push(diagnostic('assignment.duplicate-id', `Duplicate assignment id: ${a.id}`))
+        } else {
+          aIds.add(a.id)
+        }
+        if (!taskById.has(a.taskId)) {
+          errors.push(diagnostic('assignment.task-missing', `Assignment task not found: ${a.taskId}`, { taskIds: [a.taskId] }))
+        }
+        if (!resourceIds.has(a.resourceId)) {
+          errors.push(diagnostic('assignment.resource-missing', `Assignment resource not found: ${a.resourceId}`))
+        }
+        if (!Number.isFinite(a.units) || a.units < 0) {
+          errors.push(diagnostic('assignment.units', 'Assignment units must be a non-negative finite number'))
+        }
+      }
+    }
+  }
+
+  return errors
+}
+
 function validateDocument(document) {
   const shapeErrors = assertDocumentShape(document)
   if (shapeErrors.length) return shapeErrors
   const taskResult = validateTasks(document.tasks)
-  return [...taskResult.errors, ...validateDependencies(document.dependencies, taskResult.byId)]
+  return [
+    ...taskResult.errors,
+    ...validateDependencies(document.dependencies, taskResult.byId),
+    ...validateCalendarsAndResources(document, taskResult.byId),
+  ]
 }
 
 function normalizeDocument(document) {
@@ -196,12 +365,84 @@ function normalizeDocument(document) {
     error.diagnostics = errors
     throw error
   }
-  return clone({
+  const normalized = {
     schemaVersion: 1,
     project: clone(document.project),
     tasks: document.tasks.map((task) => ({ ...clone(task), progress: task.progress ?? 0 })),
     dependencies: document.dependencies.map((dependency) => clone(dependency)),
-  })
+  }
+  if (document.calendars !== undefined) normalized.calendars = document.calendars.map((c) => clone(c))
+  if (document.resources !== undefined) normalized.resources = document.resources.map((r) => clone(r))
+  if (document.assignments !== undefined) normalized.assignments = document.assignments.map((a) => clone(a))
+  return clone(normalized)
+}
+
+function captureBaseline(document, options = {}) {
+  const normalized = normalizeDocument(document)
+  const children = new Map()
+  for (const task of normalized.tasks) {
+    const key = task.parentId ?? null
+    if (!children.has(key)) children.set(key, [])
+    children.get(key).push(task)
+  }
+  const cache = new Map()
+  const resolveDates = (task) => {
+    if (cache.has(task.id)) return cache.get(task.id)
+    const hasStart = Number.isFinite(task.start)
+    const hasEnd = Number.isFinite(task.end)
+    if (hasStart || hasEnd) {
+      const start = task.start ?? task.end
+      const end = task.end ?? task.start
+      const entry = { start, end }
+      cache.set(task.id, entry)
+      return entry
+    }
+    if (task.kind !== 'summary') {
+      cache.set(task.id, null)
+      return null
+    }
+    const descendants = []
+    for (const child of children.get(task.id) || []) {
+      const resolved = resolveDates(child)
+      if (resolved) descendants.push(resolved)
+    }
+    if (!descendants.length) {
+      cache.set(task.id, null)
+      return null
+    }
+    const entry = {
+      start: Math.min(...descendants.map((item) => item.start)),
+      end: Math.max(...descendants.map((item) => item.end)),
+    }
+    cache.set(task.id, entry)
+    return entry
+  }
+
+  const namedId = isTaskId(options.id) ? options.id : null
+  const capturedAt = Number.isFinite(options.capturedAt) ? options.capturedAt : Date.now()
+
+  for (const task of normalized.tasks) {
+    const resolved = resolveDates(task)
+    if (!resolved) continue
+    if (namedId) {
+      const list = Array.isArray(task.baselines) ? [...task.baselines] : []
+      const entry = { id: namedId, start: resolved.start, end: resolved.end, capturedAt }
+      if (typeof options.label === 'string') entry.label = options.label
+      const targetId = isTaskId(options.replaceId) ? options.replaceId : namedId
+      const idx = list.findIndex((b) => b.id === targetId)
+      if (idx >= 0) list[idx] = entry
+      else list.push(entry)
+      task.baselines = list
+      if (options.setPrimary === true) {
+        task.baselineStart = resolved.start
+        task.baselineEnd = resolved.end
+      }
+    } else {
+      task.baselineStart = resolved.start
+      task.baselineEnd = resolved.end
+    }
+  }
+  return normalized
 }
 
 function stateFromDocument(document) {
@@ -236,6 +477,36 @@ function applyCommandOnDocument(document, command) {
       task.progress = task.progress ?? 0
       break
     }
+    case 'task.move': {
+      const fromIndex = document.tasks.findIndex((item) => item.id === command.taskId)
+      if (fromIndex === -1) return [diagnostic('task.not-found', `Task not found: ${command.taskId}`)]
+      const task = document.tasks[fromIndex]
+      const hasBefore = command.beforeTaskId !== undefined && command.beforeTaskId !== null
+      const hasAfter = command.afterTaskId !== undefined && command.afterTaskId !== null
+      if (hasBefore && hasAfter) {
+        return [diagnostic('command.invalid', 'task.move cannot specify both beforeTaskId and afterTaskId', { taskIds: [command.taskId] })]
+      }
+      if (Object.hasOwn(command, 'parentId') && command.parentId !== undefined) {
+        if (command.parentId === null) {
+          delete task.parentId
+        } else {
+          task.parentId = command.parentId
+        }
+      }
+      if (hasBefore || hasAfter) {
+        const anchorId = hasBefore ? command.beforeTaskId : command.afterTaskId
+        if (anchorId === command.taskId) {
+          return [diagnostic('command.invalid', 'task.move anchor cannot be the task itself', { taskIds: [command.taskId] })]
+        }
+        const [moved] = document.tasks.splice(fromIndex, 1)
+        const anchorIndex = document.tasks.findIndex((item) => item.id === anchorId)
+        if (anchorIndex === -1) {
+          return [diagnostic('task.not-found', `Anchor task not found: ${anchorId}`)]
+        }
+        document.tasks.splice(hasBefore ? anchorIndex : anchorIndex + 1, 0, moved)
+      }
+      break
+    }
     case 'task.delete': {
       const existing = document.tasks.find((task) => task.id === command.taskId)
       if (!existing) return [diagnostic('task.not-found', `Task not found: ${command.taskId}`)]
@@ -254,6 +525,9 @@ function applyCommandOnDocument(document, command) {
       }
       document.tasks = document.tasks.filter((task) => !ids.has(task.id))
       document.dependencies = document.dependencies.filter((dependency) => !ids.has(dependency.predecessorId) && !ids.has(dependency.successorId))
+      if (Array.isArray(document.assignments)) {
+        document.assignments = document.assignments.filter((a) => !ids.has(a.taskId))
+      }
       break
     }
     case 'dependency.create':
@@ -263,6 +537,75 @@ function applyCommandOnDocument(document, command) {
       const before = document.dependencies.length
       document.dependencies = document.dependencies.filter((dependency) => dependency.id !== command.dependencyId)
       if (before === document.dependencies.length) return [diagnostic('dependency.not-found', `Dependency not found: ${command.dependencyId}`)]
+      break
+    }
+    case 'resource.create': {
+      if (!command.resource || typeof command.resource !== 'object') {
+        return [diagnostic('resource.invalid', 'Every resource must be an object')]
+      }
+      if (!Array.isArray(document.resources)) document.resources = []
+      document.resources.push(clone(command.resource))
+      break
+    }
+    case 'resource.update': {
+      const list = Array.isArray(document.resources) ? document.resources : []
+      const res = list.find((r) => r.id === command.resourceId)
+      if (!res) return [diagnostic('resource.not-found', `Resource not found: ${command.resourceId}`)]
+      if (!command.patch || typeof command.patch !== 'object') {
+        return [diagnostic('resource.invalid', 'Resource patch must be an object')]
+      }
+      const patch = clone(command.patch)
+      if (Object.hasOwn(patch, 'id') && patch.id !== command.resourceId) {
+        return [diagnostic('resource.id-immutable', 'Resource id cannot be changed via resource.update')]
+      }
+      Object.assign(res, patch)
+      break
+    }
+    case 'resource.delete': {
+      if (!Array.isArray(document.resources)) {
+        return [diagnostic('resource.not-found', `Resource not found: ${command.resourceId}`)]
+      }
+      const before = document.resources.length
+      document.resources = document.resources.filter((r) => r.id !== command.resourceId)
+      if (before === document.resources.length) {
+        return [diagnostic('resource.not-found', `Resource not found: ${command.resourceId}`)]
+      }
+      if (Array.isArray(document.assignments)) {
+        document.assignments = document.assignments.filter((a) => a.resourceId !== command.resourceId)
+      }
+      break
+    }
+    case 'assignment.create': {
+      if (!command.assignment || typeof command.assignment !== 'object') {
+        return [diagnostic('assignment.invalid', 'Every assignment must be an object')]
+      }
+      if (!Array.isArray(document.assignments)) document.assignments = []
+      document.assignments.push(clone(command.assignment))
+      break
+    }
+    case 'assignment.update': {
+      const list = Array.isArray(document.assignments) ? document.assignments : []
+      const item = list.find((a) => a.id === command.assignmentId)
+      if (!item) return [diagnostic('assignment.not-found', `Assignment not found: ${command.assignmentId}`)]
+      if (!command.patch || typeof command.patch !== 'object') {
+        return [diagnostic('assignment.invalid', 'Assignment patch must be an object')]
+      }
+      const patch = clone(command.patch)
+      if (Object.hasOwn(patch, 'id') && patch.id !== command.assignmentId) {
+        return [diagnostic('assignment.id-immutable', 'Assignment id cannot be changed via assignment.update')]
+      }
+      Object.assign(item, patch)
+      break
+    }
+    case 'assignment.delete': {
+      if (!Array.isArray(document.assignments)) {
+        return [diagnostic('assignment.not-found', `Assignment not found: ${command.assignmentId}`)]
+      }
+      const before = document.assignments.length
+      document.assignments = document.assignments.filter((a) => a.id !== command.assignmentId)
+      if (before === document.assignments.length) {
+        return [diagnostic('assignment.not-found', `Assignment not found: ${command.assignmentId}`)]
+      }
       break
     }
     case 'batch': {
@@ -343,7 +686,10 @@ function createGanttStore(input) {
     return true
   }
 
-  return { getSnapshot, subscribe, preview, dispatch, undo, redo }
+  const canUndo = () => undoStack.length > 0
+  const canRedo = () => redoStack.length > 0
+
+  return { getSnapshot, subscribe, preview, dispatch, undo, redo, canUndo, canRedo }
 }
 
 const TIME_UNITS = new Set(['day', 'week', 'month'])
@@ -720,6 +1066,52 @@ function resolveTaskSchedule(tasks) {
   return cache
 }
 
+function resolveTaskBaseline(tasks) {
+  const children = new Map()
+  for (const task of tasks) {
+    const key = task.parentId ?? null
+    if (!children.has(key)) children.set(key, [])
+    children.get(key).push(task)
+  }
+  const cache = new Map()
+
+  const compute = (task) => {
+    if (cache.has(task.id)) return cache.get(task.id)
+    const hasStart = Number.isFinite(task.baselineStart)
+    const hasEnd = Number.isFinite(task.baselineEnd)
+    if (hasStart || hasEnd) {
+      const entry = {
+        start: task.baselineStart ?? task.baselineEnd,
+        end: task.baselineEnd ?? task.baselineStart,
+      }
+      cache.set(task.id, entry)
+      return entry
+    }
+    if (task.kind !== 'summary') {
+      cache.set(task.id, null)
+      return null
+    }
+    const descendants = []
+    for (const child of children.get(task.id) || []) {
+      const resolved = compute(child)
+      if (resolved) descendants.push(resolved)
+    }
+    if (!descendants.length) {
+      cache.set(task.id, null)
+      return null
+    }
+    const entry = {
+      start: Math.min(...descendants.map((d) => d.start)),
+      end: Math.max(...descendants.map((d) => d.end)),
+    }
+    cache.set(task.id, entry)
+    return entry
+  }
+
+  for (const task of tasks) compute(task)
+  return cache
+}
+
 function datedTaskRange(document) {
   const schedules = resolveTaskSchedule(document.tasks)
   const dated = [...schedules.values()].filter(Boolean)
@@ -729,7 +1121,7 @@ function datedTaskRange(document) {
   return { start, end: end > start ? end : start + 86400000 }
 }
 
-function buildBar(task, schedule, rowTop, rowHeight, rangeStart, scale) {
+function buildBar(task, schedule, rowTop, rowHeight, rangeStart, scale, baseline) {
   const barHeight = Math.max(4, Math.round(rowHeight * 0.6))
   const y = rowTop + Math.max(2, Math.round(rowHeight * 0.2))
   const x = distanceInPixels(rangeStart, schedule.start, scale)
@@ -745,7 +1137,49 @@ function buildBar(task, schedule, rowTop, rowHeight, rangeStart, scale) {
     progress: schedule.progress,
   }
   if (schedule.rolledUp) bar.rolledUp = true
+  if (baseline) {
+    bar.baseline = {
+      x: distanceInPixels(rangeStart, baseline.start, scale),
+      width:
+        task.kind === 'milestone' ? 0 : Math.max(0, distanceInPixels(baseline.start, baseline.end, scale)),
+    }
+  }
+  if (Array.isArray(task.baselines) && task.baselines.length) {
+    bar.baselines = task.baselines.map((b) => ({
+      id: b.id,
+      x: distanceInPixels(rangeStart, b.start, scale),
+      width:
+        task.kind === 'milestone' ? 0 : Math.max(0, distanceInPixels(b.start, b.end, scale)),
+    }))
+    if (!bar.baseline) {
+      bar.baseline = { x: bar.baselines[0].x, width: bar.baselines[0].width }
+    }
+  }
+  if (Number.isFinite(task.deadline)) {
+    bar.deadlineX = distanceInPixels(rangeStart, task.deadline, scale)
+  }
   return bar
+}
+
+function computeWbsCodes(tasks) {
+  const children = new Map()
+  for (const task of tasks) {
+    const key = task.parentId ?? null
+    if (!children.has(key)) children.set(key, [])
+    children.get(key).push(task)
+  }
+  const codes = {}
+  const visit = (parentId, prefix) => {
+    const list = children.get(parentId) || []
+    for (let i = 0; i < list.length; i++) {
+      const task = list[i]
+      const code = prefix ? `${prefix}.${i + 1}` : `${i + 1}`
+      codes[task.id] = code
+      visit(task.id, code)
+    }
+  }
+  visit(null, '')
+  return codes
 }
 
 function routeDependency(fromBar, toBar, type = 'FS', stub = 12, rowHeight = 36) {
@@ -840,6 +1274,7 @@ function layoutGantt(document, options = {}) {
     height: options.viewport?.height ?? 600,
   }
   const schedules = resolveTaskSchedule(document.tasks)
+  const baselines = resolveTaskBaseline(document.tasks)
   const range = options.range ?? datedTaskRange(document)
   const expanded =
     options.expanded instanceof Set ? options.expanded : defaultExpandedSet(document.tasks)
@@ -887,7 +1322,7 @@ function layoutGantt(document, options = {}) {
     const schedule = schedules.get(task.id)
     if (!schedule) continue
     if (!isScheduleVisible(schedule, task, visibleStart, visibleEnd)) continue
-    const bar = buildBar(task, schedule, row.top, rowHeight, range.start, scale)
+    const bar = buildBar(task, schedule, row.top, rowHeight, range.start, scale, baselines.get(task.id))
     if (criticalTaskIds.has(task.id)) bar.isCritical = true
     barById.set(task.id, bar)
     bars.push(bar)
@@ -1055,10 +1490,34 @@ function createWorkingCalendar(options = {}) {
     }
   }
 
+  const exceptions = []
+  for (const ex of options.exceptions ?? []) {
+    if (!ex || typeof ex !== 'object' || typeof ex.isWorking !== 'boolean') continue
+    const startKey = typeof ex.start === 'string'
+      ? ex.start.slice(0, 10)
+      : Number.isFinite(ex.start)
+        ? schedDateKey(ex.start, timeZone)
+        : null
+    const endKey = typeof ex.end === 'string'
+      ? ex.end.slice(0, 10)
+      : Number.isFinite(ex.end)
+        ? schedDateKey(ex.end, timeZone)
+        : startKey
+    if (startKey && endKey) {
+      exceptions.push({ startKey, endKey, isWorking: ex.isWorking })
+    }
+  }
+
   const isWorkingDay = (epoch) => {
     const p = schedZonedParts(epoch, timeZone)
-    if (!workingDays.has(p.weekday)) return false
     const key = `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`
+    // Later matching exceptions override earlier exceptions, holidays, and weekday defaults
+    let overridden = null
+    for (const ex of exceptions) {
+      if (key >= ex.startKey && key <= ex.endKey) overridden = ex.isWorking
+    }
+    if (overridden !== null) return overridden
+    if (!workingDays.has(p.weekday)) return false
     return !holidayKeys.has(key)
   }
 
@@ -1177,6 +1636,24 @@ function schedTopologicalSort(taskIds, outgoing) {
   return order
 }
 
+function schedAddLag(epoch, dep, calendar, dir = 1) {
+  const lag = dep.lag ?? 0
+  if (lag === 0) return epoch
+  if (dep.lagUnit === 'workingDays') {
+    if (calendar) return calendar.addWorkingDays(epoch, dir * lag)
+    return epoch + dir * lag * SCHEDULE_DAY_MS
+  }
+  return epoch + dir * lag
+}
+
+function schedLagGap(base, target, calendar) {
+  if (calendar) {
+    if (target <= base) return 0
+    return calendar.diffWorkingDays(base, target) * SCHEDULE_DAY_MS
+  }
+  return target - base
+}
+
 function scheduleDocument(input, options = {}) {
   const diagnostics = validateDocument(input)
   if (diagnostics.length) {
@@ -1193,11 +1670,47 @@ function scheduleDocument(input, options = {}) {
   }
 
   const document = normalizeDocument(input)
-  const calendar = options.calendar ?? null
+  const calendarRegistry = new Map()
+  if (Array.isArray(document.calendars)) {
+    for (const def of document.calendars) {
+      calendarRegistry.set(def.id, createWorkingCalendar(def))
+    }
+  }
+  if (options.calendars instanceof Map) {
+    for (const [cid, cal] of options.calendars.entries()) calendarRegistry.set(cid, cal)
+  } else if (options.calendars && typeof options.calendars === 'object') {
+    for (const [cid, cal] of Object.entries(options.calendars)) calendarRegistry.set(cid, cal)
+  }
+  const projectCalendar =
+    document.project?.calendarId && calendarRegistry.has(document.project.calendarId)
+      ? calendarRegistry.get(document.project.calendarId)
+      : null
+  const calendar = options.calendar ?? projectCalendar ?? null
   const defaultDurationMs = options.defaultDurationMs ?? SCHEDULE_DAY_MS
   const floatTolerance = options.floatTolerance ?? 0
+  const selectedBaselineId = options.baselineId
 
   const taskById = new Map(document.tasks.map((t) => [t.id, t]))
+  const taskCal = (id) => {
+    const task = taskById.get(id)
+    if (task?.calendarId && calendarRegistry.has(task.calendarId)) {
+      return calendarRegistry.get(task.calendarId)
+    }
+    return calendar
+  }
+  const getTaskBaseline = (task) => {
+    if (selectedBaselineId && Array.isArray(task.baselines)) {
+      const match = task.baselines.find((b) => b.id === selectedBaselineId)
+      if (match) return { start: match.start, end: match.end }
+    }
+    if (Number.isFinite(task.baselineStart) || Number.isFinite(task.baselineEnd)) {
+      return {
+        start: task.baselineStart ?? task.baselineEnd,
+        end: task.baselineEnd ?? task.baselineStart,
+      }
+    }
+    return null
+  }
   const childrenById = new Map()
   for (const task of document.tasks) {
     const key = task.parentId ?? null
@@ -1228,8 +1741,12 @@ function scheduleDocument(input, options = {}) {
   const explicitStarts = document.tasks
     .filter((t) => schedulableSet.has(t.id) && Number.isFinite(t.start))
     .map((t) => t.start)
+  const hasExplicitProjectStart = Number.isFinite(options.projectStart)
   const fallbackStart =
-    options.projectStart ?? (explicitStarts.length ? Math.min(...explicitStarts) : 0)
+    hasExplicitProjectStart ? options.projectStart : (explicitStarts.length ? Math.min(...explicitStarts) : 0)
+  const minStartBound = hasExplicitProjectStart
+    ? (calendar ? calendar.nextWorkingDay(options.projectStart) : options.projectStart)
+    : 0
 
   const origById = new Map()
   const wdDuration = new Map()
@@ -1243,13 +1760,14 @@ function scheduleDocument(input, options = {}) {
     } else if (Number.isFinite(task.start) && Number.isFinite(task.end)) {
       const dur = Math.max(0, task.end - task.start)
       elapsedDuration.set(id, dur)
-      if (calendar) {
-        const diff = calendar.diffWorkingDays(task.start, task.end)
+      const cal = taskCal(id)
+      if (cal) {
+        const diff = cal.diffWorkingDays(task.start, task.end)
         wdDuration.set(id, diff > 0 ? diff : dur > 0 ? Math.max(1, Math.round(dur / SCHEDULE_DAY_MS)) : 0)
       }
     } else {
       elapsedDuration.set(id, defaultDurationMs)
-      if (calendar) {
+      if (taskCal(id)) {
         wdDuration.set(id, Math.max(1, Math.round(defaultDurationMs / SCHEDULE_DAY_MS)))
       }
     }
@@ -1257,46 +1775,138 @@ function scheduleDocument(input, options = {}) {
 
   const es = new Map()
   const ef = new Map()
+  const violatedConstraints = new Set()
+  const scheduleDiagnostics = []
 
   const finishFromStart = (id, start) => {
     const task = taskById.get(id)
     if (task.kind === 'milestone') return start
-    if (calendar) return calendar.addWorkingDays(start, wdDuration.get(id))
+    const cal = taskCal(id)
+    if (cal) return cal.addWorkingDays(start, wdDuration.get(id))
     return start + elapsedDuration.get(id)
   }
 
   const startFromFinish = (id, finish) => {
     const task = taskById.get(id)
     if (task.kind === 'milestone') return finish
-    if (calendar) return calendar.addWorkingDays(finish, -wdDuration.get(id))
+    const cal = taskCal(id)
+    if (cal) return cal.addWorkingDays(finish, -wdDuration.get(id))
     return finish - elapsedDuration.get(id)
   }
 
   // Forward pass
   for (const id of order) {
     const task = taskById.get(id)
+    const cal = taskCal(id)
+    const isManual = task.manuallyScheduled === true
     let start = Number.isFinite(task.start)
       ? task.start
       : Number.isFinite(task.end)
         ? startFromFinish(id, task.end)
         : fallbackStart
 
-    if (calendar) start = calendar.nextWorkingDay(start)
+    if (cal && !isManual) start = cal.nextWorkingDay(start)
+
+    const hasIncoming = incoming.get(id).length > 0
+    let depRequiredStart = -Infinity
 
     for (const dep of incoming.get(id)) {
       const predES = es.get(dep.predecessorId)
       const predEF = ef.get(dep.predecessorId)
-      const lag = dep.lag ?? 0
       let requiredStart = start
-      if (dep.type === 'FS') requiredStart = predEF + lag
-      else if (dep.type === 'SS') requiredStart = predES + lag
-      else if (dep.type === 'FF') requiredStart = startFromFinish(id, predEF + lag)
-      else if (dep.type === 'SF') requiredStart = startFromFinish(id, predES + lag)
-      if (calendar) requiredStart = calendar.nextWorkingDay(requiredStart)
-      if (requiredStart > start) start = requiredStart
+      if (dep.type === 'FS') requiredStart = schedAddLag(predEF, dep, cal, 1)
+      else if (dep.type === 'SS') requiredStart = schedAddLag(predES, dep, cal, 1)
+      else if (dep.type === 'FF') requiredStart = startFromFinish(id, schedAddLag(predEF, dep, cal, 1))
+      else if (dep.type === 'SF') requiredStart = startFromFinish(id, schedAddLag(predES, dep, cal, 1))
+      if ((dep.lag ?? 0) < 0 && requiredStart < minStartBound) {
+        requiredStart = minStartBound
+        scheduleDiagnostics.push({
+          code: 'schedule.lead-clamped',
+          message: `Lead time on dependency ${dep.id} pushed task ${id} before ${hasExplicitProjectStart ? 'projectStart' : 'epoch 0'}; clamped`,
+          severity: 'warning',
+          taskIds: [id],
+          dependencyIds: [dep.id],
+        })
+      }
+      if (cal) requiredStart = cal.nextWorkingDay(requiredStart)
+      if (requiredStart > depRequiredStart) depRequiredStart = requiredStart
+      if (!isManual && requiredStart > start) start = requiredStart
+    }
+
+    if (isManual) {
+      if (hasIncoming && depRequiredStart > start) {
+        violatedConstraints.add(id)
+        scheduleDiagnostics.push({
+          code: 'schedule.constraint-conflict',
+          message: `Manually scheduled task ${id} starts earlier than required by predecessor dependencies`,
+          severity: 'warning',
+          taskIds: [id],
+        })
+      }
+      const end = Number.isFinite(task.end) ? task.end : finishFromStart(id, start)
+      es.set(id, start)
+      ef.set(id, end)
+      continue
+    }
+
+    const cType = task.constraintType ?? 'ASAP'
+    if (cType === 'SNET' && Number.isFinite(task.constraintDate)) {
+      const target = cal ? cal.nextWorkingDay(task.constraintDate) : task.constraintDate
+      if (start < target) start = target
+    } else if (cType === 'FNET' && Number.isFinite(task.constraintDate)) {
+      const targetStart = startFromFinish(id, task.constraintDate)
+      const adjusted = cal ? cal.nextWorkingDay(targetStart) : targetStart
+      if (start < adjusted) start = adjusted
+    } else if (cType === 'MSO' && Number.isFinite(task.constraintDate)) {
+      const target = cal ? cal.nextWorkingDay(task.constraintDate) : task.constraintDate
+      if (hasIncoming && depRequiredStart > target) {
+        start = depRequiredStart
+        violatedConstraints.add(id)
+        scheduleDiagnostics.push({
+          code: 'schedule.constraint-conflict',
+          message: `Task ${id} cannot start on its MSO constraint date due to predecessor dependencies`,
+          severity: 'warning',
+          taskIds: [id],
+        })
+      } else {
+        start = target
+      }
+    } else if (cType === 'MFO' && Number.isFinite(task.constraintDate)) {
+      const targetFinish = task.constraintDate
+      const targetStart = startFromFinish(id, targetFinish)
+      if (hasIncoming && depRequiredStart > targetStart) {
+        start = depRequiredStart
+        violatedConstraints.add(id)
+        scheduleDiagnostics.push({
+          code: 'schedule.constraint-conflict',
+          message: `Task ${id} cannot finish on its MFO constraint date due to predecessor dependencies`,
+          severity: 'warning',
+          taskIds: [id],
+        })
+      } else {
+        start = targetStart
+      }
+    } else if (cType === 'SNLT' && Number.isFinite(task.constraintDate) && start > task.constraintDate) {
+      violatedConstraints.add(id)
+      scheduleDiagnostics.push({
+        code: 'schedule.constraint-conflict',
+        message: `Task ${id} starts after its SNLT constraint date`,
+        severity: 'warning',
+        taskIds: [id],
+      })
     }
 
     const end = finishFromStart(id, start)
+    if (cType === 'FNLT' && Number.isFinite(task.constraintDate) && end > task.constraintDate) {
+      violatedConstraints.add(id)
+      scheduleDiagnostics.push({
+        code: 'schedule.constraint-conflict',
+        message: `Task ${id} finishes after its FNLT constraint date`,
+        severity: 'warning',
+        taskIds: [id],
+      })
+    }
+
     es.set(id, start)
     ef.set(id, end)
   }
@@ -1313,29 +1923,51 @@ function scheduleDocument(input, options = {}) {
   for (let i = order.length - 1; i >= 0; i--) {
     const id = order[i]
     const task = taskById.get(id)
+    const cal = taskCal(id)
     let lateFinish = horizon
     let lateStart = startFromFinish(id, lateFinish)
 
     for (const dep of outgoing.get(id)) {
       const succLS = ls.get(dep.successorId)
       const succLF = lf.get(dep.successorId)
-      const lag = dep.lag ?? 0
       let candLF = lateFinish
       if (dep.type === 'FS') {
-        const raw = succLS - lag
-        candLF = calendar && calendar.diffWorkingDays(ef.get(id), raw) === 0 && ef.get(id) <= raw
+        const raw = schedAddLag(succLS, dep, cal, -1)
+        candLF = cal && cal.diffWorkingDays(ef.get(id), raw) === 0 && ef.get(id) <= raw
           ? ef.get(id)
           : raw
       } else if (dep.type === 'SS') {
-        const rawLS = succLS - lag
-        candLF = finishFromStart(id, calendar && calendar.diffWorkingDays(es.get(id), rawLS) === 0 && es.get(id) <= rawLS ? es.get(id) : rawLS)
+        const rawLS = schedAddLag(succLS, dep, cal, -1)
+        candLF = finishFromStart(id, cal && cal.diffWorkingDays(es.get(id), rawLS) === 0 && es.get(id) <= rawLS ? es.get(id) : rawLS)
       } else if (dep.type === 'FF') {
-        candLF = succLF - lag
+        candLF = schedAddLag(succLF, dep, cal, -1)
       } else if (dep.type === 'SF') {
-        candLF = finishFromStart(id, succLF - lag)
+        candLF = finishFromStart(id, schedAddLag(succLF, dep, cal, -1))
       }
       if (candLF < lateFinish) {
         lateFinish = candLF
+        lateStart = startFromFinish(id, lateFinish)
+      }
+    }
+
+    const cType = task.manuallyScheduled === true ? 'ASAP' : (task.constraintType ?? 'ASAP')
+    if (cType === 'MSO' && Number.isFinite(task.constraintDate)) {
+      const target = cal ? cal.nextWorkingDay(task.constraintDate) : task.constraintDate
+      const maxLF = finishFromStart(id, target)
+      if (maxLF < lateFinish) {
+        lateFinish = maxLF
+        lateStart = startFromFinish(id, lateFinish)
+      }
+    } else if (cType === 'SNLT' && Number.isFinite(task.constraintDate)) {
+      const maxLS = cal ? cal.previousWorkingDay(task.constraintDate) : task.constraintDate
+      const maxLF = finishFromStart(id, maxLS)
+      if (maxLF < lateFinish) {
+        lateFinish = maxLF
+        lateStart = startFromFinish(id, lateFinish)
+      }
+    } else if ((cType === 'FNLT' || cType === 'MFO') && Number.isFinite(task.constraintDate)) {
+      if (task.constraintDate < lateFinish) {
+        lateFinish = task.constraintDate
         lateStart = startFromFinish(id, lateFinish)
       }
     }
@@ -1345,13 +1977,28 @@ function scheduleDocument(input, options = {}) {
     lf.set(id, lateFinish)
   }
 
+  // Apply ALAP (As Late As Possible) shift within backward-pass bounds
   for (const id of order) {
+    const task = taskById.get(id)
+    if (task.manuallyScheduled !== true && task.constraintType === 'ALAP') {
+      const lateStart = ls.get(id)
+      const lateFinish = lf.get(id)
+      if (lateStart > es.get(id)) {
+        es.set(id, lateStart)
+        ef.set(id, lateFinish)
+      }
+    }
+  }
+
+  for (const id of order) {
+    const task = taskById.get(id)
+    const cal = taskCal(id)
     const earlyStart = es.get(id)
     const earlyFinish = ef.get(id)
     const lateStart = ls.get(id)
     const lateFinish = lf.get(id)
-    const totalFloat = calendar
-      ? Math.max(0, calendar.diffWorkingDays(earlyFinish, lateFinish) * SCHEDULE_DAY_MS)
+    const totalFloat = cal
+      ? Math.max(0, cal.diffWorkingDays(earlyFinish, lateFinish) * SCHEDULE_DAY_MS)
       : Math.max(0, lateFinish - earlyFinish)
 
     let freeFloat = totalFloat
@@ -1359,23 +2006,19 @@ function scheduleDocument(input, options = {}) {
     if (outs.length) {
       freeFloat = Infinity
       for (const dep of outs) {
-        const lag = dep.lag ?? 0
-        let gap = 0
-        if (dep.type === 'FS') gap = es.get(dep.successorId) - (earlyFinish + lag)
-        else if (dep.type === 'SS') gap = es.get(dep.successorId) - (earlyStart + lag)
-        else if (dep.type === 'FF') gap = ef.get(dep.successorId) - (earlyFinish + lag)
-        else if (dep.type === 'SF') gap = ef.get(dep.successorId) - (earlyStart + lag)
-        if (calendar && gap > 0) {
-          const base = dep.type === 'FS' || dep.type === 'FF' ? earlyFinish + lag : earlyStart + lag
-          const target = dep.type === 'FS' || dep.type === 'SS' ? es.get(dep.successorId) : ef.get(dep.successorId)
-          gap = calendar.diffWorkingDays(base, target) * SCHEDULE_DAY_MS
-        }
+        const base = dep.type === 'FS' || dep.type === 'FF'
+          ? schedAddLag(earlyFinish, dep, cal, 1)
+          : schedAddLag(earlyStart, dep, cal, 1)
+        const target = dep.type === 'FS' || dep.type === 'SS'
+          ? es.get(dep.successorId)
+          : ef.get(dep.successorId)
+        const gap = schedLagGap(base, target, cal)
         if (gap < freeFloat) freeFloat = gap
       }
       freeFloat = Math.max(0, freeFloat)
     }
 
-    metrics[id] = {
+    const entry = {
       earlyStart,
       earlyFinish,
       lateStart,
@@ -1383,8 +2026,27 @@ function scheduleDocument(input, options = {}) {
       totalFloat,
       freeFloat,
       duration: earlyFinish - earlyStart,
-      isCritical: totalFloat <= floatTolerance,
+      isCritical: totalFloat <= floatTolerance || violatedConstraints.has(id),
     }
+    if (violatedConstraints.has(id)) entry.constraintViolated = true
+    const taskBase = getTaskBaseline(task)
+    if (taskBase) {
+      entry.startVariance = earlyStart - taskBase.start
+      entry.endVariance = earlyFinish - taskBase.end
+    }
+    if (Number.isFinite(task.deadline)) {
+      entry.deadlineVariance = earlyFinish - task.deadline
+      entry.deadlineMissed = earlyFinish > task.deadline
+      if (entry.deadlineMissed) {
+        scheduleDiagnostics.push({
+          code: 'schedule.deadline-missed',
+          message: `Task ${id} finishes after its deadline`,
+          severity: 'warning',
+          taskIds: [id],
+        })
+      }
+    }
+    metrics[id] = entry
   }
 
   // Apply computed dates to cloned document leaf tasks and track shifts
@@ -1409,6 +2071,11 @@ function scheduleDocument(input, options = {}) {
 
   // Roll up summary tasks bottom-up
   const visitedSummary = new Set()
+  const resolvedBaseById = new Map()
+  for (const task of document.tasks) {
+    const base = getTaskBaseline(task)
+    if (base) resolvedBaseById.set(task.id, base)
+  }
   const rollupSummary = (task) => {
     if (visitedSummary.has(task.id)) return
     const children = childrenById.get(task.id) || []
@@ -1427,7 +2094,7 @@ function scheduleDocument(input, options = {}) {
       const isCritical = childMetrics.some((m) => m.isCritical)
       task.start = start
       task.end = end
-      metrics[task.id] = {
+      const summaryMetrics = {
         earlyStart: start,
         earlyFinish: end,
         lateStart,
@@ -1437,6 +2104,29 @@ function scheduleDocument(input, options = {}) {
         duration: end - start,
         isCritical,
       }
+      if (childMetrics.some((m) => m.constraintViolated)) summaryMetrics.constraintViolated = true
+      const ownBase = resolvedBaseById.get(task.id)
+      const childBases = children.map((c) => resolvedBaseById.get(c.id)).filter(Boolean)
+      const bStart = ownBase ? ownBase.start : childBases.length ? Math.min(...childBases.map((b) => b.start)) : undefined
+      const bEnd = ownBase ? ownBase.end : childBases.length ? Math.max(...childBases.map((b) => b.end)) : undefined
+      if (Number.isFinite(bStart) && Number.isFinite(bEnd)) {
+        resolvedBaseById.set(task.id, { start: bStart, end: bEnd })
+      }
+      if (Number.isFinite(bStart)) summaryMetrics.startVariance = start - bStart
+      if (Number.isFinite(bEnd)) summaryMetrics.endVariance = end - bEnd
+      if (Number.isFinite(task.deadline)) {
+        summaryMetrics.deadlineVariance = end - task.deadline
+        summaryMetrics.deadlineMissed = end > task.deadline
+        if (summaryMetrics.deadlineMissed) {
+          scheduleDiagnostics.push({
+            code: 'schedule.deadline-missed',
+            message: `Task ${task.id} finishes after its deadline`,
+            severity: 'warning',
+            taskIds: [task.id],
+          })
+        }
+      }
+      metrics[task.id] = summaryMetrics
       let totalWeight = 0
       let weightedProgress = 0
       for (const child of children) {
@@ -1465,25 +2155,15 @@ function scheduleDocument(input, options = {}) {
     const pm = metrics[dep.predecessorId]
     const sm = metrics[dep.successorId]
     if (!pm?.isCritical || !sm?.isCritical) continue
-    const lag = dep.lag ?? 0
-    let tight = false
-    if (dep.type === 'FS') {
-      tight = calendar
-        ? calendar.diffWorkingDays(pm.earlyFinish + lag, sm.earlyStart) === 0
-        : Math.abs(sm.earlyStart - (pm.earlyFinish + lag)) <= floatTolerance
-    } else if (dep.type === 'SS') {
-      tight = calendar
-        ? calendar.diffWorkingDays(pm.earlyStart + lag, sm.earlyStart) === 0
-        : Math.abs(sm.earlyStart - (pm.earlyStart + lag)) <= floatTolerance
-    } else if (dep.type === 'FF') {
-      tight = calendar
-        ? calendar.diffWorkingDays(pm.earlyFinish + lag, sm.earlyFinish) === 0
-        : Math.abs(sm.earlyFinish - (pm.earlyFinish + lag)) <= floatTolerance
-    } else if (dep.type === 'SF') {
-      tight = calendar
-        ? calendar.diffWorkingDays(pm.earlyStart + lag, sm.earlyFinish) === 0
-        : Math.abs(sm.earlyFinish - (pm.earlyStart + lag)) <= floatTolerance
-    }
+    const base = dep.type === 'FS' || dep.type === 'FF'
+      ? schedAddLag(pm.earlyFinish, dep, calendar, 1)
+      : schedAddLag(pm.earlyStart, dep, calendar, 1)
+    const target = dep.type === 'FS' || dep.type === 'SS'
+      ? sm.earlyStart
+      : sm.earlyFinish
+    const tight = calendar
+      ? calendar.diffWorkingDays(base, target) === 0
+      : Math.abs(target - base) <= floatTolerance
     if (tight) criticalDependencyIds.push(dep.id)
   }
 
@@ -1495,22 +2175,175 @@ function scheduleDocument(input, options = {}) {
     metrics,
     projectStart,
     projectEnd,
-    diagnostics: [],
+    diagnostics: scheduleDiagnostics,
   }
+}
+
+function summarizeSchedule(document, scheduleResult) {
+  const tasks = document?.tasks ?? []
+  const metrics = scheduleResult?.metrics ?? {}
+  let taskCount = 0
+  let summaryCount = 0
+  let milestoneCount = 0
+  let totalWeight = 0
+  let weightedProgress = 0
+  let leafProgressSum = 0
+  let leafCount = 0
+  let criticalCount = 0
+  let slippedCount = 0
+  let deadlineMissedCount = 0
+  let constraintConflictCount = 0
+
+  for (const task of tasks) {
+    const m = metrics[task.id]
+    if (task.kind === 'summary') {
+      summaryCount += 1
+    } else {
+      leafCount += 1
+      if (task.kind === 'milestone') milestoneCount += 1
+      else taskCount += 1
+      const dur = Math.max(0, (m?.earlyFinish ?? task.end ?? 0) - (m?.earlyStart ?? task.start ?? 0))
+      const prog = task.progress ?? 0
+      totalWeight += dur
+      weightedProgress += dur * prog
+      leafProgressSum += prog
+      if (m?.isCritical) criticalCount += 1
+      if (Number.isFinite(m?.endVariance) && m.endVariance > 0) slippedCount += 1
+      if (m?.constraintViolated) constraintConflictCount += 1
+    }
+    if (m?.deadlineMissed) deadlineMissedCount += 1
+  }
+
+  return {
+    totalTasks: tasks.length,
+    taskCount,
+    summaryCount,
+    milestoneCount,
+    dependencyCount: (document?.dependencies ?? []).length,
+    overallProgress: totalWeight > 0 ? weightedProgress / totalWeight : leafCount > 0 ? leafProgressSum / leafCount : 0,
+    criticalCount,
+    criticalRatio: leafCount > 0 ? criticalCount / leafCount : 0,
+    slippedCount,
+    deadlineMissedCount,
+    constraintConflictCount,
+  }
+}
+
+function computeResourceLoad(document, options = {}) {
+  const resources = Array.isArray(document?.resources) ? document.resources : []
+  const assignments = Array.isArray(document?.assignments) ? document.assignments : []
+  const tasksById = new Map((document?.tasks ?? []).map((t) => [t.id, t]))
+
+  const calMap = new Map()
+  if (Array.isArray(document?.calendars)) {
+    for (const def of document.calendars) calMap.set(def.id, createWorkingCalendar(def))
+  }
+  if (options.calendars instanceof Map) {
+    for (const [id, cal] of options.calendars.entries()) calMap.set(id, cal)
+  } else if (options.calendars && typeof options.calendars === 'object') {
+    for (const [id, cal] of Object.entries(options.calendars)) calMap.set(id, cal)
+  }
+  const defaultCal =
+    options.calendar ??
+    (document?.project?.calendarId && calMap.has(document.project.calendarId)
+      ? calMap.get(document.project.calendarId)
+      : createWorkingCalendar({ workingDays: [1, 2, 3, 4, 5], timeZone: document?.project?.timeZone ?? 'UTC' }))
+
+  let start = options.range?.start
+  let end = options.range?.end
+  if (!Number.isFinite(start) || !Number.isFinite(end)) {
+    const dated = (document?.tasks ?? []).filter((t) => t.kind !== 'summary' && Number.isFinite(t.start) && Number.isFinite(t.end))
+    if (dated.length) {
+      start = Math.min(...dated.map((t) => t.start))
+      end = Math.max(...dated.map((t) => t.end))
+    } else {
+      start = 0
+      end = SCHEDULE_DAY_MS
+    }
+  }
+  const tz = defaultCal.timeZone ?? 'UTC'
+  const dayStart = schedDayStart(start, tz)
+  const dayEnd = schedDayStart(end, tz) > dayStart ? schedDayStart(end, tz) : dayStart + SCHEDULE_DAY_MS
+
+  const byResource = new Map()
+  for (const res of resources) byResource.set(res.id, [])
+  for (const a of assignments) {
+    if (byResource.has(a.resourceId)) byResource.get(a.resourceId).push(a)
+  }
+
+  const out = {}
+  for (const res of resources) {
+    const cal = (res.calendarId && calMap.get(res.calendarId)) || defaultCal
+    const maxUnits = Number.isFinite(res.maxUnits) ? res.maxUnits : 1
+    const resAssignments = byResource.get(res.id) || []
+    const days = []
+    let peakUnits = 0
+    let overallocatedDays = 0
+    let cursor = dayStart
+    let guard = 0
+    while (cursor < dayEnd) {
+      const nextCursor = schedAddCalendarDays(cursor, 1, tz)
+      const working = cal.isWorkingDay(cursor)
+      const taskIds = []
+      let assignedUnits = 0
+      if (working) {
+        for (const a of resAssignments) {
+          const task = tasksById.get(a.taskId)
+          if (!task || !Number.isFinite(task.start) || !Number.isFinite(task.end)) continue
+          const active = task.kind === 'milestone'
+            ? task.start >= cursor && task.start < nextCursor
+            : task.end > cursor && task.start < nextCursor
+          if (active) {
+            assignedUnits += a.units
+            if (!taskIds.includes(task.id)) taskIds.push(task.id)
+          }
+        }
+      }
+      const capacity = working ? maxUnits : 0
+      const isOverallocated = working && assignedUnits > maxUnits + 1e-9
+      if (assignedUnits > peakUnits) peakUnits = assignedUnits
+      if (isOverallocated) overallocatedDays += 1
+      days.push({
+        time: cursor,
+        date: schedDateKey(cursor, tz),
+        assignedUnits,
+        capacity,
+        isWorkingDay: working,
+        isOverallocated,
+        taskIds,
+      })
+      cursor = nextCursor
+      if (++guard > MAX_CALENDAR_GUARD) break
+    }
+    out[res.id] = {
+      resourceId: res.id,
+      name: res.name,
+      maxUnits,
+      peakUnits,
+      overallocatedDays,
+      days,
+    }
+  }
+
+  return { range: { start: dayStart, end: dayEnd }, resources: out }
 }
 
 export {
   createGanttStore,
   validateDocument,
   normalizeDocument,
+  captureBaseline,
   isTaskId,
   createTimelineScale,
   distanceInPixels,
   timeAtPixels,
   generateTimelineTicks,
   flattenVisibleTasks,
+  computeWbsCodes,
   datedTaskRange,
   layoutGantt,
   createWorkingCalendar,
   scheduleDocument,
+  summarizeSchedule,
+  computeResourceLoad,
 }

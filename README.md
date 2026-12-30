@@ -3,10 +3,10 @@
 Framework-agnostic Gantt scheduling core for modern web applications.
 
 - **Zero runtime dependencies** — pure ESM, CJS, and TypeScript declarations.
-- **Document & command store** — versioned document validation, atomic `batch` transactions, immutable snapshots, subscriptions, `preview`, `undo`, and `redo`.
+- **Document & command store** — versioned document validation, atomic `batch` transactions, immutable snapshots, subscriptions, `preview`, `undo`/`redo`, `canUndo`/`canRedo`, `task.move`, resources/assignments commands, and named multi-baseline `captureBaseline`.
 - **Timezone-aware timeline scale** — `day`, `week`, and `month` scales with calendar-accurate `startOf`, `add`, `snap`, `format`, `distanceInPixels`, `timeAtPixels`, and `generateTimelineTicks`.
-- **Virtualized layout & dependency routing** — row virtualization with overscan, summary rollup bars, milestone positioning, and orthogonal SVG paths for `FS`, `SS`, `FF`, and `SF`.
-- **Auto-scheduling & Critical Path (CPM)** — working-day calendars (weekends & holidays), forward/backward passes, total/free float, critical path & tight-edge detection.
+- **Virtualized layout & dependency routing** — row virtualization with overscan, summary rollup bars, named baselines & deadline markers, milestone positioning, WBS codes (`computeWbsCodes`), and orthogonal SVG paths for `FS`, `SS`, `FF`, and `SF`.
+- **Auto-scheduling, Resources & CPM** — multi-level calendars (weekends, holidays & date-range exceptions), `workingDays` lag & negative lead time, all 8 constraints (`ASAP`/`ALAP`/`SNET`/`SNLT`/`FNET`/`FNLT`/`MSO`/`MFO`), `manuallyScheduled`, soft `deadline` tracking, multi-baseline variance, resource load & overallocation (`computeResourceLoad`), and `summarizeSchedule`.
 
 - **Live Demo:** https://zelyro-gantt.pages.dev
 - **Repository:** https://github.com/zelyro/gantt
@@ -78,6 +78,9 @@ npm run build:demo  # Build dist/ and static demo/ bundle with @zelyro/icons SVG
 | [013](./specs/013-timeline-layout.md) | Timeline Scale & Layout | `Accepted` |
 | [014](./specs/014-scheduling-critical-path.md) | Auto-Scheduling, Working Calendar & Critical Path | `Accepted` |
 | [015](./specs/015-live-demo.md) | Interactive Live Demo | `Accepted` |
+| [016](./specs/016-constraints-lag-baseline-history.md) | Constraints, Working-Day Lag, Baselines & Store History | `Accepted` |
+| [017](./specs/017-complete-scheduling-wbs.md) | Complete Scheduling Constraints, Lead Time, Deadlines & WBS | `Accepted` |
+| [018](./specs/018-calendars-resources-baselines.md) | Multi-Baselines, Multi-Calendars & Resource Utilization | `Accepted` |
 
 ## License
 

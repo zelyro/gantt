@@ -87,6 +87,52 @@ function resolveTaskSchedule(tasks) {
   return cache
 }
 
+function resolveTaskBaseline(tasks) {
+  const children = new Map()
+  for (const task of tasks) {
+    const key = task.parentId ?? null
+    if (!children.has(key)) children.set(key, [])
+    children.get(key).push(task)
+  }
+  const cache = new Map()
+
+  const compute = (task) => {
+    if (cache.has(task.id)) return cache.get(task.id)
+    const hasStart = Number.isFinite(task.baselineStart)
+    const hasEnd = Number.isFinite(task.baselineEnd)
+    if (hasStart || hasEnd) {
+      const entry = {
+        start: task.baselineStart ?? task.baselineEnd,
+        end: task.baselineEnd ?? task.baselineStart,
+      }
+      cache.set(task.id, entry)
+      return entry
+    }
+    if (task.kind !== 'summary') {
+      cache.set(task.id, null)
+      return null
+    }
+    const descendants = []
+    for (const child of children.get(task.id) || []) {
+      const resolved = compute(child)
+      if (resolved) descendants.push(resolved)
+    }
+    if (!descendants.length) {
+      cache.set(task.id, null)
+      return null
+    }
+    const entry = {
+      start: Math.min(...descendants.map((d) => d.start)),
+      end: Math.max(...descendants.map((d) => d.end)),
+    }
+    cache.set(task.id, entry)
+    return entry
+  }
+
+  for (const task of tasks) compute(task)
+  return cache
+}
+
 function datedTaskRange(document) {
   const schedules = resolveTaskSchedule(document.tasks)
   const dated = [...schedules.values()].filter(Boolean)
@@ -96,7 +142,7 @@ function datedTaskRange(document) {
   return { start, end: end > start ? end : start + 86400000 }
 }
 
-function buildBar(task, schedule, rowTop, rowHeight, rangeStart, scale) {
+function buildBar(task, schedule, rowTop, rowHeight, rangeStart, scale, baseline) {
   const barHeight = Math.max(4, Math.round(rowHeight * 0.6))
   const y = rowTop + Math.max(2, Math.round(rowHeight * 0.2))
   const x = distanceInPixels(rangeStart, schedule.start, scale)
@@ -112,7 +158,49 @@ function buildBar(task, schedule, rowTop, rowHeight, rangeStart, scale) {
     progress: schedule.progress,
   }
   if (schedule.rolledUp) bar.rolledUp = true
+  if (baseline) {
+    bar.baseline = {
+      x: distanceInPixels(rangeStart, baseline.start, scale),
+      width:
+        task.kind === 'milestone' ? 0 : Math.max(0, distanceInPixels(baseline.start, baseline.end, scale)),
+    }
+  }
+  if (Array.isArray(task.baselines) && task.baselines.length) {
+    bar.baselines = task.baselines.map((b) => ({
+      id: b.id,
+      x: distanceInPixels(rangeStart, b.start, scale),
+      width:
+        task.kind === 'milestone' ? 0 : Math.max(0, distanceInPixels(b.start, b.end, scale)),
+    }))
+    if (!bar.baseline) {
+      bar.baseline = { x: bar.baselines[0].x, width: bar.baselines[0].width }
+    }
+  }
+  if (Number.isFinite(task.deadline)) {
+    bar.deadlineX = distanceInPixels(rangeStart, task.deadline, scale)
+  }
   return bar
+}
+
+function computeWbsCodes(tasks) {
+  const children = new Map()
+  for (const task of tasks) {
+    const key = task.parentId ?? null
+    if (!children.has(key)) children.set(key, [])
+    children.get(key).push(task)
+  }
+  const codes = {}
+  const visit = (parentId, prefix) => {
+    const list = children.get(parentId) || []
+    for (let i = 0; i < list.length; i++) {
+      const task = list[i]
+      const code = prefix ? `${prefix}.${i + 1}` : `${i + 1}`
+      codes[task.id] = code
+      visit(task.id, code)
+    }
+  }
+  visit(null, '')
+  return codes
 }
 
 function routeDependency(fromBar, toBar, type = 'FS', stub = 12, rowHeight = 36) {
@@ -207,6 +295,7 @@ function layoutGantt(document, options = {}) {
     height: options.viewport?.height ?? 600,
   }
   const schedules = resolveTaskSchedule(document.tasks)
+  const baselines = resolveTaskBaseline(document.tasks)
   const range = options.range ?? datedTaskRange(document)
   const expanded =
     options.expanded instanceof Set ? options.expanded : defaultExpandedSet(document.tasks)
@@ -254,7 +343,7 @@ function layoutGantt(document, options = {}) {
     const schedule = schedules.get(task.id)
     if (!schedule) continue
     if (!isScheduleVisible(schedule, task, visibleStart, visibleEnd)) continue
-    const bar = buildBar(task, schedule, row.top, rowHeight, range.start, scale)
+    const bar = buildBar(task, schedule, row.top, rowHeight, range.start, scale, baselines.get(task.id))
     if (criticalTaskIds.has(task.id)) bar.isCritical = true
     barById.set(task.id, bar)
     bars.push(bar)
@@ -308,4 +397,5 @@ export {
   flattenVisibleTasks,
   datedTaskRange,
   layoutGantt,
+  computeWbsCodes,
 }

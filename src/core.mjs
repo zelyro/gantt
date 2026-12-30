@@ -1,11 +1,21 @@
 const TASK_KINDS = new Set(['task', 'summary', 'milestone'])
 const DEPENDENCY_TYPES = new Set(['FS', 'SS', 'FF', 'SF'])
+const CONSTRAINT_TYPES = new Set(['ASAP', 'ALAP', 'SNET', 'SNLT', 'FNET', 'FNLT', 'MSO', 'MFO'])
+const HARD_CONSTRAINT_TYPES = new Set(['SNET', 'SNLT', 'FNET', 'FNLT', 'MSO', 'MFO'])
+const LAG_UNITS = new Set(['ms', 'workingDays'])
 const COMMAND_TYPES = new Set([
   'task.create',
   'task.update',
+  'task.move',
   'task.delete',
   'dependency.create',
   'dependency.delete',
+  'resource.create',
+  'resource.update',
+  'resource.delete',
+  'assignment.create',
+  'assignment.update',
+  'assignment.delete',
   'batch',
 ])
 
@@ -73,6 +83,58 @@ function validateTasks(tasks) {
     }
     if (task.kind === 'milestone' && task.start !== undefined && task.end !== undefined && task.start !== task.end) {
       errors.push(diagnostic('milestone.duration', 'A milestone must have zero duration', { taskIds: [task.id] }))
+    }
+    if (task.constraintType !== undefined && !CONSTRAINT_TYPES.has(task.constraintType)) {
+      errors.push(diagnostic('task.constraint-type', `Invalid constraint type: ${task.constraintType}`, { taskIds: [task.id] }))
+    }
+    if (task.constraintDate !== undefined && (!Number.isFinite(task.constraintDate) || task.constraintDate < 0)) {
+      errors.push(diagnostic('task.constraint-date', 'Task constraintDate must be a finite epoch millisecond value', { taskIds: [task.id] }))
+    }
+    if (HARD_CONSTRAINT_TYPES.has(task.constraintType) && task.constraintDate === undefined) {
+      errors.push(diagnostic('task.constraint-date', `Constraint ${task.constraintType} requires a constraintDate`, { taskIds: [task.id] }))
+    }
+    if (task.baselineStart !== undefined && (!Number.isFinite(task.baselineStart) || task.baselineStart < 0)) {
+      errors.push(diagnostic('task.baseline-start', 'Task baselineStart must be a finite epoch millisecond value', { taskIds: [task.id] }))
+    }
+    if (task.baselineEnd !== undefined && (!Number.isFinite(task.baselineEnd) || task.baselineEnd < 0)) {
+      errors.push(diagnostic('task.baseline-end', 'Task baselineEnd must be a finite epoch millisecond value', { taskIds: [task.id] }))
+    }
+    if (task.baselineStart !== undefined && task.baselineEnd !== undefined && task.baselineEnd < task.baselineStart) {
+      errors.push(diagnostic('task.baseline-range', 'Task baselineEnd must be greater than or equal to baselineStart', { taskIds: [task.id] }))
+    }
+    if (task.kind === 'milestone' && task.baselineStart !== undefined && task.baselineEnd !== undefined && task.baselineStart !== task.baselineEnd) {
+      errors.push(diagnostic('milestone.baseline-duration', 'A milestone baseline must have zero duration', { taskIds: [task.id] }))
+    }
+    if (task.deadline !== undefined && (!Number.isFinite(task.deadline) || task.deadline < 0)) {
+      errors.push(diagnostic('task.deadline', 'Task deadline must be a finite epoch millisecond value', { taskIds: [task.id] }))
+    }
+    if (task.manuallyScheduled !== undefined && typeof task.manuallyScheduled !== 'boolean') {
+      errors.push(diagnostic('task.manually-scheduled', 'Task manuallyScheduled must be a boolean', { taskIds: [task.id] }))
+    }
+    if (task.baselines !== undefined) {
+      if (!Array.isArray(task.baselines)) {
+        errors.push(diagnostic('task.baselines', 'Task baselines must be an array', { taskIds: [task.id] }))
+      } else {
+        const bIds = new Set()
+        for (const b of task.baselines) {
+          if (!b || typeof b !== 'object' || !isTaskId(b.id)) {
+            errors.push(diagnostic('task.baseline-id', 'Every baseline must have a non-empty id', { taskIds: [task.id] }))
+            continue
+          }
+          if (bIds.has(b.id)) {
+            errors.push(diagnostic('task.baseline-duplicate-id', `Duplicate baseline id: ${b.id}`, { taskIds: [task.id] }))
+          } else {
+            bIds.add(b.id)
+          }
+          if (!Number.isFinite(b.start) || b.start < 0 || !Number.isFinite(b.end) || b.end < 0) {
+            errors.push(diagnostic('task.baseline-range', 'Baseline start and end must be finite epoch ms values', { taskIds: [task.id] }))
+          } else if (b.end < b.start) {
+            errors.push(diagnostic('task.baseline-range', 'Baseline end must be greater than or equal to start', { taskIds: [task.id] }))
+          } else if (task.kind === 'milestone' && b.start !== b.end) {
+            errors.push(diagnostic('milestone.baseline-duration', 'A milestone baseline must have zero duration', { taskIds: [task.id] }))
+          }
+        }
+      }
     }
   }
 
@@ -149,8 +211,13 @@ function validateDependencies(dependencies, tasks) {
     } else if (tasks.has(dependency.predecessorId) && tasks.has(dependency.successorId)) {
       graph.get(dependency.predecessorId).push(dependency.successorId)
     }
-    if (dependency.lag !== undefined && (!Number.isFinite(dependency.lag) || dependency.lag < 0)) {
-      errors.push(diagnostic('dependency.lag', 'Dependency lag must be a non-negative number', { dependencyIds: [dependency.id] }))
+    if (dependency.lagUnit !== undefined && !LAG_UNITS.has(dependency.lagUnit)) {
+      errors.push(diagnostic('dependency.lag-unit', `Unsupported dependency lagUnit: ${dependency.lagUnit}`, { dependencyIds: [dependency.id] }))
+    }
+    if (dependency.lag !== undefined && !Number.isFinite(dependency.lag)) {
+      errors.push(diagnostic('dependency.lag', 'Dependency lag must be a finite number', { dependencyIds: [dependency.id] }))
+    } else if (dependency.lag !== undefined && dependency.lagUnit === 'workingDays' && !Number.isInteger(dependency.lag)) {
+      errors.push(diagnostic('dependency.lag', 'Dependency lag must be an integer when lagUnit is workingDays', { dependencyIds: [dependency.id] }))
     }
   }
 
@@ -182,11 +249,113 @@ function isTaskId(value) {
   return typeof value === 'string' && value.trim().length > 0
 }
 
+function validateCalendarsAndResources(document, taskById) {
+  const errors = []
+  const calendarIds = new Set()
+  if (document.calendars !== undefined) {
+    if (!Array.isArray(document.calendars)) {
+      errors.push(diagnostic('calendars.invalid', 'calendars must be an array'))
+    } else {
+      for (const cal of document.calendars) {
+        if (!cal || typeof cal !== 'object' || !isTaskId(cal.id)) {
+          errors.push(diagnostic('calendar.id', 'Every calendar must have a non-empty id'))
+          continue
+        }
+        if (calendarIds.has(cal.id)) {
+          errors.push(diagnostic('calendar.duplicate-id', `Duplicate calendar id: ${cal.id}`))
+        } else {
+          calendarIds.add(cal.id)
+        }
+      }
+    }
+  }
+
+  if (calendarIds.size > 0) {
+    if (document.project?.calendarId !== undefined && !calendarIds.has(document.project.calendarId)) {
+      errors.push(diagnostic('project.calendar-missing', `Project calendar not found: ${document.project.calendarId}`))
+    }
+    for (const task of taskById.values()) {
+      if (task.calendarId !== undefined && !calendarIds.has(task.calendarId)) {
+        errors.push(diagnostic('task.calendar-missing', `Task calendar not found: ${task.calendarId}`, { taskIds: [task.id] }))
+      }
+    }
+  }
+
+  const resourceIds = new Set()
+  if (document.resources !== undefined) {
+    if (!Array.isArray(document.resources)) {
+      errors.push(diagnostic('resources.invalid', 'resources must be an array'))
+    } else {
+      for (const res of document.resources) {
+        if (!res || typeof res !== 'object') {
+          errors.push(diagnostic('resource.invalid', 'Every resource must be an object'))
+          continue
+        }
+        if (!isTaskId(res.id)) {
+          errors.push(diagnostic('resource.id', 'Resource id must be a non-empty string'))
+        } else if (resourceIds.has(res.id)) {
+          errors.push(diagnostic('resource.duplicate-id', `Duplicate resource id: ${res.id}`))
+        } else {
+          resourceIds.add(res.id)
+        }
+        if (typeof res.name !== 'string') {
+          errors.push(diagnostic('resource.name', 'Resource name must be a string'))
+        }
+        if (res.maxUnits !== undefined && (!Number.isFinite(res.maxUnits) || res.maxUnits < 0)) {
+          errors.push(diagnostic('resource.max-units', 'Resource maxUnits must be a non-negative finite number'))
+        }
+        if (res.costPerDay !== undefined && (!Number.isFinite(res.costPerDay) || res.costPerDay < 0)) {
+          errors.push(diagnostic('resource.cost', 'Resource costPerDay must be a non-negative finite number'))
+        }
+        if (calendarIds.size > 0 && res.calendarId !== undefined && !calendarIds.has(res.calendarId)) {
+          errors.push(diagnostic('resource.calendar-missing', `Resource calendar not found: ${res.calendarId}`))
+        }
+      }
+    }
+  }
+
+  if (document.assignments !== undefined) {
+    if (!Array.isArray(document.assignments)) {
+      errors.push(diagnostic('assignments.invalid', 'assignments must be an array'))
+    } else {
+      const aIds = new Set()
+      for (const a of document.assignments) {
+        if (!a || typeof a !== 'object') {
+          errors.push(diagnostic('assignment.invalid', 'Every assignment must be an object'))
+          continue
+        }
+        if (!isTaskId(a.id)) {
+          errors.push(diagnostic('assignment.id', 'Assignment id must be a non-empty string'))
+        } else if (aIds.has(a.id)) {
+          errors.push(diagnostic('assignment.duplicate-id', `Duplicate assignment id: ${a.id}`))
+        } else {
+          aIds.add(a.id)
+        }
+        if (!taskById.has(a.taskId)) {
+          errors.push(diagnostic('assignment.task-missing', `Assignment task not found: ${a.taskId}`, { taskIds: [a.taskId] }))
+        }
+        if (!resourceIds.has(a.resourceId)) {
+          errors.push(diagnostic('assignment.resource-missing', `Assignment resource not found: ${a.resourceId}`))
+        }
+        if (!Number.isFinite(a.units) || a.units < 0) {
+          errors.push(diagnostic('assignment.units', 'Assignment units must be a non-negative finite number'))
+        }
+      }
+    }
+  }
+
+  return errors
+}
+
 function validateDocument(document) {
   const shapeErrors = assertDocumentShape(document)
   if (shapeErrors.length) return shapeErrors
   const taskResult = validateTasks(document.tasks)
-  return [...taskResult.errors, ...validateDependencies(document.dependencies, taskResult.byId)]
+  return [
+    ...taskResult.errors,
+    ...validateDependencies(document.dependencies, taskResult.byId),
+    ...validateCalendarsAndResources(document, taskResult.byId),
+  ]
 }
 
 function normalizeDocument(document) {
@@ -196,12 +365,84 @@ function normalizeDocument(document) {
     error.diagnostics = errors
     throw error
   }
-  return clone({
+  const normalized = {
     schemaVersion: 1,
     project: clone(document.project),
     tasks: document.tasks.map((task) => ({ ...clone(task), progress: task.progress ?? 0 })),
     dependencies: document.dependencies.map((dependency) => clone(dependency)),
-  })
+  }
+  if (document.calendars !== undefined) normalized.calendars = document.calendars.map((c) => clone(c))
+  if (document.resources !== undefined) normalized.resources = document.resources.map((r) => clone(r))
+  if (document.assignments !== undefined) normalized.assignments = document.assignments.map((a) => clone(a))
+  return clone(normalized)
+}
+
+function captureBaseline(document, options = {}) {
+  const normalized = normalizeDocument(document)
+  const children = new Map()
+  for (const task of normalized.tasks) {
+    const key = task.parentId ?? null
+    if (!children.has(key)) children.set(key, [])
+    children.get(key).push(task)
+  }
+  const cache = new Map()
+  const resolveDates = (task) => {
+    if (cache.has(task.id)) return cache.get(task.id)
+    const hasStart = Number.isFinite(task.start)
+    const hasEnd = Number.isFinite(task.end)
+    if (hasStart || hasEnd) {
+      const start = task.start ?? task.end
+      const end = task.end ?? task.start
+      const entry = { start, end }
+      cache.set(task.id, entry)
+      return entry
+    }
+    if (task.kind !== 'summary') {
+      cache.set(task.id, null)
+      return null
+    }
+    const descendants = []
+    for (const child of children.get(task.id) || []) {
+      const resolved = resolveDates(child)
+      if (resolved) descendants.push(resolved)
+    }
+    if (!descendants.length) {
+      cache.set(task.id, null)
+      return null
+    }
+    const entry = {
+      start: Math.min(...descendants.map((item) => item.start)),
+      end: Math.max(...descendants.map((item) => item.end)),
+    }
+    cache.set(task.id, entry)
+    return entry
+  }
+
+  const namedId = isTaskId(options.id) ? options.id : null
+  const capturedAt = Number.isFinite(options.capturedAt) ? options.capturedAt : Date.now()
+
+  for (const task of normalized.tasks) {
+    const resolved = resolveDates(task)
+    if (!resolved) continue
+    if (namedId) {
+      const list = Array.isArray(task.baselines) ? [...task.baselines] : []
+      const entry = { id: namedId, start: resolved.start, end: resolved.end, capturedAt }
+      if (typeof options.label === 'string') entry.label = options.label
+      const targetId = isTaskId(options.replaceId) ? options.replaceId : namedId
+      const idx = list.findIndex((b) => b.id === targetId)
+      if (idx >= 0) list[idx] = entry
+      else list.push(entry)
+      task.baselines = list
+      if (options.setPrimary === true) {
+        task.baselineStart = resolved.start
+        task.baselineEnd = resolved.end
+      }
+    } else {
+      task.baselineStart = resolved.start
+      task.baselineEnd = resolved.end
+    }
+  }
+  return normalized
 }
 
 function stateFromDocument(document) {
@@ -236,6 +477,36 @@ function applyCommandOnDocument(document, command) {
       task.progress = task.progress ?? 0
       break
     }
+    case 'task.move': {
+      const fromIndex = document.tasks.findIndex((item) => item.id === command.taskId)
+      if (fromIndex === -1) return [diagnostic('task.not-found', `Task not found: ${command.taskId}`)]
+      const task = document.tasks[fromIndex]
+      const hasBefore = command.beforeTaskId !== undefined && command.beforeTaskId !== null
+      const hasAfter = command.afterTaskId !== undefined && command.afterTaskId !== null
+      if (hasBefore && hasAfter) {
+        return [diagnostic('command.invalid', 'task.move cannot specify both beforeTaskId and afterTaskId', { taskIds: [command.taskId] })]
+      }
+      if (Object.hasOwn(command, 'parentId') && command.parentId !== undefined) {
+        if (command.parentId === null) {
+          delete task.parentId
+        } else {
+          task.parentId = command.parentId
+        }
+      }
+      if (hasBefore || hasAfter) {
+        const anchorId = hasBefore ? command.beforeTaskId : command.afterTaskId
+        if (anchorId === command.taskId) {
+          return [diagnostic('command.invalid', 'task.move anchor cannot be the task itself', { taskIds: [command.taskId] })]
+        }
+        const [moved] = document.tasks.splice(fromIndex, 1)
+        const anchorIndex = document.tasks.findIndex((item) => item.id === anchorId)
+        if (anchorIndex === -1) {
+          return [diagnostic('task.not-found', `Anchor task not found: ${anchorId}`)]
+        }
+        document.tasks.splice(hasBefore ? anchorIndex : anchorIndex + 1, 0, moved)
+      }
+      break
+    }
     case 'task.delete': {
       const existing = document.tasks.find((task) => task.id === command.taskId)
       if (!existing) return [diagnostic('task.not-found', `Task not found: ${command.taskId}`)]
@@ -254,6 +525,9 @@ function applyCommandOnDocument(document, command) {
       }
       document.tasks = document.tasks.filter((task) => !ids.has(task.id))
       document.dependencies = document.dependencies.filter((dependency) => !ids.has(dependency.predecessorId) && !ids.has(dependency.successorId))
+      if (Array.isArray(document.assignments)) {
+        document.assignments = document.assignments.filter((a) => !ids.has(a.taskId))
+      }
       break
     }
     case 'dependency.create':
@@ -263,6 +537,75 @@ function applyCommandOnDocument(document, command) {
       const before = document.dependencies.length
       document.dependencies = document.dependencies.filter((dependency) => dependency.id !== command.dependencyId)
       if (before === document.dependencies.length) return [diagnostic('dependency.not-found', `Dependency not found: ${command.dependencyId}`)]
+      break
+    }
+    case 'resource.create': {
+      if (!command.resource || typeof command.resource !== 'object') {
+        return [diagnostic('resource.invalid', 'Every resource must be an object')]
+      }
+      if (!Array.isArray(document.resources)) document.resources = []
+      document.resources.push(clone(command.resource))
+      break
+    }
+    case 'resource.update': {
+      const list = Array.isArray(document.resources) ? document.resources : []
+      const res = list.find((r) => r.id === command.resourceId)
+      if (!res) return [diagnostic('resource.not-found', `Resource not found: ${command.resourceId}`)]
+      if (!command.patch || typeof command.patch !== 'object') {
+        return [diagnostic('resource.invalid', 'Resource patch must be an object')]
+      }
+      const patch = clone(command.patch)
+      if (Object.hasOwn(patch, 'id') && patch.id !== command.resourceId) {
+        return [diagnostic('resource.id-immutable', 'Resource id cannot be changed via resource.update')]
+      }
+      Object.assign(res, patch)
+      break
+    }
+    case 'resource.delete': {
+      if (!Array.isArray(document.resources)) {
+        return [diagnostic('resource.not-found', `Resource not found: ${command.resourceId}`)]
+      }
+      const before = document.resources.length
+      document.resources = document.resources.filter((r) => r.id !== command.resourceId)
+      if (before === document.resources.length) {
+        return [diagnostic('resource.not-found', `Resource not found: ${command.resourceId}`)]
+      }
+      if (Array.isArray(document.assignments)) {
+        document.assignments = document.assignments.filter((a) => a.resourceId !== command.resourceId)
+      }
+      break
+    }
+    case 'assignment.create': {
+      if (!command.assignment || typeof command.assignment !== 'object') {
+        return [diagnostic('assignment.invalid', 'Every assignment must be an object')]
+      }
+      if (!Array.isArray(document.assignments)) document.assignments = []
+      document.assignments.push(clone(command.assignment))
+      break
+    }
+    case 'assignment.update': {
+      const list = Array.isArray(document.assignments) ? document.assignments : []
+      const item = list.find((a) => a.id === command.assignmentId)
+      if (!item) return [diagnostic('assignment.not-found', `Assignment not found: ${command.assignmentId}`)]
+      if (!command.patch || typeof command.patch !== 'object') {
+        return [diagnostic('assignment.invalid', 'Assignment patch must be an object')]
+      }
+      const patch = clone(command.patch)
+      if (Object.hasOwn(patch, 'id') && patch.id !== command.assignmentId) {
+        return [diagnostic('assignment.id-immutable', 'Assignment id cannot be changed via assignment.update')]
+      }
+      Object.assign(item, patch)
+      break
+    }
+    case 'assignment.delete': {
+      if (!Array.isArray(document.assignments)) {
+        return [diagnostic('assignment.not-found', `Assignment not found: ${command.assignmentId}`)]
+      }
+      const before = document.assignments.length
+      document.assignments = document.assignments.filter((a) => a.id !== command.assignmentId)
+      if (before === document.assignments.length) {
+        return [diagnostic('assignment.not-found', `Assignment not found: ${command.assignmentId}`)]
+      }
       break
     }
     case 'batch': {
@@ -343,12 +686,16 @@ function createGanttStore(input) {
     return true
   }
 
-  return { getSnapshot, subscribe, preview, dispatch, undo, redo }
+  const canUndo = () => undoStack.length > 0
+  const canRedo = () => redoStack.length > 0
+
+  return { getSnapshot, subscribe, preview, dispatch, undo, redo, canUndo, canRedo }
 }
 
 export {
   createGanttStore,
   validateDocument,
   normalizeDocument,
+  captureBaseline,
   isTaskId,
 }

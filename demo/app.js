@@ -3,9 +3,13 @@ import {
   createTimelineScale,
   createWorkingCalendar,
   scheduleDocument,
+  summarizeSchedule,
+  computeResourceLoad,
+  computeWbsCodes,
   layoutGantt,
   datedTaskRange,
   distanceInPixels,
+  captureBaseline,
 } from './gantt.mjs'
 
 const DAY = 86_400_000
@@ -16,6 +20,21 @@ const fmtShort = (epoch) =>
   Number.isFinite(epoch)
     ? new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(epoch))
     : '—'
+const fmtVar = (ms) => {
+  if (!Number.isFinite(ms)) return '—'
+  const days = Math.round(ms / DAY)
+  return (days > 0 ? '+' : '') + days + 'd'
+}
+const varClass = (ms) => {
+  if (!Number.isFinite(ms)) return 'var-on'
+  const days = Math.round(ms / DAY)
+  return days > 0 ? 'var-late' : days < 0 ? 'var-early' : 'var-on'
+}
+const fmtLag = (dep) => {
+  if (!dep.lag) return ''
+  const sign = dep.lag > 0 ? '+' : ''
+  return dep.lagUnit === 'workingDays' ? sign + dep.lag + 'wd' : sign + Math.round(dep.lag / DAY) + 'd'
+}
 const esc = (s) =>
   String(s).replace(/[&<>'"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[ch]))
 
@@ -25,36 +44,58 @@ const CHEV_DOWN = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" s
 const CHEV_RIGHT = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>'
 const ICON_X = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>'
 const ICON_TRASH = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16" /><path d="M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3" /><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12" /><path d="M10 11v6" /><path d="M14 11v6" /></svg>'
+const ICON_PIN = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5" /><path d="M9 10.8a2 2 0 0 1-1.1 1.8l-1.8.9A2 2 0 0 0 5 15.2V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.8a2 2 0 0 0-1.1-1.8l-1.8-.9A2 2 0 0 1 15 10.8V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1Z" /></svg>'
+const ICON_ALERT = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9 2.4 17.6A2 2 0 0 0 4.1 20.5h15.8a2 2 0 0 0 1.7-2.9L13.7 3.9a2 2 0 0 0-3.4 0Z" /><path d="M12 9v4" /><path d="M12 17h.01" /></svg>'
+const ICON_UP = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5" /><path d="m6 11 6-6 6 6" /></svg>'
+const ICON_DOWN = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14" /><path d="m18 13-6 6-6-6" /></svg>'
+const ICON_LEFT = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5" /><path d="m11 18-6-6 6-6" /></svg>'
+const ICON_RIGHT = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14" /><path d="m13 6 6 6-6 6" /></svg>'
+const ICON_USERS = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20a6.5 6.5 0 0 1 13 0" /><circle cx="17.5" cy="9" r="2.5" /><path d="M16.5 14.5a5 5 0 0 1 5 5.5" /></svg>'
 
 const createDemoDocument = () => ({
   schemaVersion: 1,
   project: { id: 'zelyro-v2', name: 'Zelyro Platform v2 Launch' },
+  resources: [
+    { id: 'alice', name: 'Alice (Core)', maxUnits: 1 },
+    { id: 'bob', name: 'Bob (UI)', maxUnits: 1 },
+    { id: 'carol', name: 'Carol (QA/Ops)', maxUnits: 1 },
+  ],
   tasks: [
-    { id: 'phase-1', kind: 'summary', name: '1. Discovery & Spec' },
-    { id: 'spec', kind: 'task', name: 'Architecture Spec', parentId: 'phase-1', start: d('2025-01-06'), end: d('2025-01-10'), progress: 1 },
-    { id: 'ux', kind: 'task', name: 'UI/UX Wireframes', parentId: 'phase-1', start: d('2025-01-08'), end: d('2025-01-14'), progress: 0.9 },
-    { id: 'signoff', kind: 'milestone', name: 'Spec Sign-off', parentId: 'phase-1', start: d('2025-01-14'), end: d('2025-01-14') },
+    { id: 'phase-1', kind: 'summary', name: 'Discovery & Spec' },
+    { id: 'spec', kind: 'task', name: 'Architecture Spec', parentId: 'phase-1', start: d('2025-01-06'), end: d('2025-01-10'), baselineStart: d('2025-01-06'), baselineEnd: d('2025-01-10'), progress: 1 },
+    { id: 'ux', kind: 'task', name: 'UI/UX Wireframes', parentId: 'phase-1', start: d('2025-01-08'), end: d('2025-01-14'), baselineStart: d('2025-01-08'), baselineEnd: d('2025-01-14'), progress: 0.9 },
+    { id: 'signoff', kind: 'milestone', name: 'Spec Sign-off', parentId: 'phase-1', start: d('2025-01-14'), end: d('2025-01-14'), baselineStart: d('2025-01-14'), baselineEnd: d('2025-01-14'), constraintType: 'FNLT', constraintDate: d('2025-01-14'), deadline: d('2025-01-14') },
 
-    { id: 'phase-2', kind: 'summary', name: '2. Core Engineering' },
-    { id: 'core-api', kind: 'task', name: 'Scheduling Engine', parentId: 'phase-2', start: d('2025-01-14'), end: d('2025-01-21'), progress: 0.65 },
-    { id: 'ui-grid', kind: 'task', name: 'Timeline Renderer', parentId: 'phase-2', start: d('2025-01-15'), end: d('2025-01-22'), progress: 0.4 },
-    { id: 'docs', kind: 'task', name: 'API Docs & Guides', parentId: 'phase-2', start: d('2025-01-15'), end: d('2025-01-17'), progress: 0.25 },
-    { id: 'qa', kind: 'task', name: 'Integration Tests', parentId: 'phase-2', start: d('2025-01-21'), end: d('2025-01-25'), progress: 0.1 },
+    { id: 'phase-2', kind: 'summary', name: 'Core Engineering' },
+    { id: 'core-api', kind: 'task', name: 'Scheduling Engine', parentId: 'phase-2', start: d('2025-01-14'), end: d('2025-01-21'), baselineStart: d('2025-01-14'), baselineEnd: d('2025-01-20'), progress: 0.65 },
+    { id: 'ui-grid', kind: 'task', name: 'Timeline Renderer', parentId: 'phase-2', start: d('2025-01-15'), end: d('2025-01-22'), baselineStart: d('2025-01-14'), baselineEnd: d('2025-01-20'), progress: 0.4 },
+    { id: 'docs', kind: 'task', name: 'API Docs & Guides', parentId: 'phase-2', start: d('2025-01-15'), end: d('2025-01-17'), baselineStart: d('2025-01-16'), baselineEnd: d('2025-01-19'), constraintType: 'ALAP', progress: 0.25 },
+    { id: 'qa', kind: 'task', name: 'Integration Tests', parentId: 'phase-2', start: d('2025-01-21'), end: d('2025-01-25'), baselineStart: d('2025-01-20'), baselineEnd: d('2025-01-24'), deadline: d('2025-01-24'), progress: 0.1 },
 
-    { id: 'phase-3', kind: 'summary', name: '3. Launch & Rollout' },
-    { id: 'beta', kind: 'task', name: 'Beta Preview Deploy', parentId: 'phase-3', start: d('2025-01-25'), end: d('2025-01-29'), progress: 0 },
-    { id: 'launch', kind: 'milestone', name: 'Public Release', parentId: 'phase-3', start: d('2025-01-29'), end: d('2025-01-29') },
+    { id: 'phase-3', kind: 'summary', name: 'Launch & Rollout' },
+    { id: 'beta', kind: 'task', name: 'Beta Preview Deploy', parentId: 'phase-3', start: d('2025-01-25'), end: d('2025-01-29'), baselineStart: d('2025-01-24'), baselineEnd: d('2025-01-28'), constraintType: 'SNET', constraintDate: d('2025-01-24'), progress: 0 },
+    { id: 'launch', kind: 'milestone', name: 'Public Release', parentId: 'phase-3', start: d('2025-01-29'), end: d('2025-01-29'), baselineStart: d('2025-01-28'), baselineEnd: d('2025-01-28'), constraintType: 'MSO', constraintDate: d('2025-01-29'), deadline: d('2025-01-29') },
   ],
   dependencies: [
-    { id: 'dep-spec-ux', predecessorId: 'spec', successorId: 'ux', type: 'SS', lag: 2 * DAY },
+    { id: 'dep-spec-ux', predecessorId: 'spec', successorId: 'ux', type: 'SS', lag: 2, lagUnit: 'workingDays' },
     { id: 'dep-ux-sign', predecessorId: 'ux', successorId: 'signoff', type: 'FS' },
     { id: 'dep-sign-core', predecessorId: 'signoff', successorId: 'core-api', type: 'FS' },
-    { id: 'dep-core-ui', predecessorId: 'core-api', successorId: 'ui-grid', type: 'SS', lag: 1 * DAY },
-    { id: 'dep-core-qa', predecessorId: 'core-api', successorId: 'qa', type: 'FS' },
+    { id: 'dep-core-ui', predecessorId: 'core-api', successorId: 'ui-grid', type: 'SS', lag: 1, lagUnit: 'workingDays' },
+    { id: 'dep-core-qa', predecessorId: 'core-api', successorId: 'qa', type: 'FS', lag: -1, lagUnit: 'workingDays' },
     { id: 'dep-ui-qa', predecessorId: 'ui-grid', successorId: 'qa', type: 'FF' },
     { id: 'dep-qa-beta', predecessorId: 'qa', successorId: 'beta', type: 'FS' },
     { id: 'dep-docs-beta', predecessorId: 'docs', successorId: 'beta', type: 'FS' },
     { id: 'dep-beta-launch', predecessorId: 'beta', successorId: 'launch', type: 'FS' },
+  ],
+  assignments: [
+    { id: 'as-spec', taskId: 'spec', resourceId: 'alice', units: 1 },
+    { id: 'as-ux', taskId: 'ux', resourceId: 'bob', units: 1 },
+    { id: 'as-core', taskId: 'core-api', resourceId: 'alice', units: 0.75 },
+    { id: 'as-ui', taskId: 'ui-grid', resourceId: 'alice', units: 0.5 },
+    { id: 'as-ui-bob', taskId: 'ui-grid', resourceId: 'bob', units: 0.75 },
+    { id: 'as-docs', taskId: 'docs', resourceId: 'bob', units: 0.25 },
+    { id: 'as-qa', taskId: 'qa', resourceId: 'carol', units: 1 },
+    { id: 'as-beta', taskId: 'beta', resourceId: 'carol', units: 0.75 },
   ],
 })
 
@@ -68,11 +109,10 @@ const ZOOM_CONFIG = {
 let store = createGanttStore(createDemoDocument())
 let zoom = 'day'
 let showCritical = true
+let showBaseline = true
 let skipWeekends = true
 let selectedTaskId = 'core-api'
 let expanded = new Set(['phase-1', 'phase-2', 'phase-3'])
-let undoDepth = 0
-let redoDepth = 0
 let dragPreviewState = null
 
 const calendar = () => (skipWeekends ? createWorkingCalendar({ workingDays: [1, 2, 3, 4, 5], timeZone: 'UTC' }) : undefined)
@@ -93,8 +133,8 @@ function applyTheme(next) {
 }
 
 function syncUndoButtons() {
-  $('btnUndo').disabled = undoDepth === 0
-  $('btnRedo').disabled = redoDepth === 0
+  $('btnUndo').disabled = !store.canUndo()
+  $('btnRedo').disabled = !store.canRedo()
 }
 
 function commitCommand(command, toastMsg) {
@@ -103,8 +143,6 @@ function commitCommand(command, toastMsg) {
     showToast(res.diagnostics[0]?.message || 'Command rejected')
     return false
   }
-  undoDepth += 1
-  redoDepth = 0
   syncUndoButtons()
   if (toastMsg) showToast(toastMsg)
   return true
@@ -116,6 +154,9 @@ function renderAll() {
   const scale = getScale()
   const cal = calendar()
   const analysis = scheduleDocument(doc, cal ? { calendar: cal } : {})
+  const summary = summarizeSchedule(doc, analysis)
+  const resourceLoad = computeResourceLoad(doc, cal ? { calendar: cal } : {})
+  const wbsCodes = computeWbsCodes(doc.tasks)
   const rawRange = datedTaskRange(doc)
   const padDays = zoom === 'day' ? 3 : zoom === 'week' ? 7 : 15
   const range = { start: rawRange.start - padDays * DAY, end: rawRange.end + padDays * DAY }
@@ -137,12 +178,16 @@ function renderAll() {
 
   // Status strip
   const totalDays = Math.max(0, Math.round((analysis.projectEnd - analysis.projectStart) / DAY))
+  const warnCount = analysis.diagnostics.filter((diag) => diag.severity === 'warning').length
+  const overCount = Object.values(resourceLoad.resources).filter((r) => r.overallocatedDays > 0).length
   $('statsBar').innerHTML =
-    '<span class="stat">Tasks: <strong>' + doc.tasks.length + '</strong></span>' +
-    '<span class="stat">Links: <strong>' + doc.dependencies.length + '</strong></span>' +
-    '<span class="stat">Critical: <strong class="crit-num">' + analysis.criticalPath.length + '</strong></span>' +
-    '<span class="stat">Span: <strong>' + totalDays + 'd</strong> (' + fmtShort(analysis.projectStart) + ' – ' + fmtShort(analysis.projectEnd) + ')</span>' +
-    '<span class="stat">Calendar: <strong>' + (skipWeekends ? 'Mon–Fri' : '7-day') + '</strong></span>'
+    '<span class="stat">Tasks: <strong>' + summary.totalTasks + '</strong></span>' +
+    '<span class="stat">Progress: <strong>' + Math.round(summary.overallProgress * 100) + '%</strong></span>' +
+    '<span class="stat">Critical: <strong class="crit-num">' + summary.criticalCount + '</strong></span>' +
+    (summary.deadlineMissedCount ? '<span class="stat">Late DL: <strong class="warn-num">' + summary.deadlineMissedCount + '</strong></span>' : '') +
+    (overCount ? '<span class="stat">Overalloc: <strong class="warn-num">' + overCount + '</strong></span>' : '') +
+    (warnCount ? '<span class="stat">Warnings: <strong class="warn-num">' + warnCount + '</strong></span>' : '') +
+    '<span class="stat">Span: <strong>' + totalDays + 'd</strong> (' + fmtShort(analysis.projectStart) + ' – ' + fmtShort(analysis.projectEnd) + ')</span>'
   $('treeCount').textContent = String(layout.rows.length)
   $('inspRev').textContent = 'rev ' + state.revision
 
@@ -151,20 +196,28 @@ function renderAll() {
     .map((row) => {
       const task = taskById.get(row.taskId)
       const isSummary = task.kind === 'summary'
-      const isCrit = showCritical && analysis.metrics[task.id]?.isCritical
+      const m = analysis.metrics[task.id]
+      const isCrit = showCritical && m?.isCritical
       const bar = barById.get(task.id)
-      const durDays = task.kind === 'milestone' ? '0d' : Math.round(((task.end ?? analysis.metrics[task.id]?.earlyFinish ?? 0) - (task.start ?? analysis.metrics[task.id]?.earlyStart ?? 0)) / DAY) + 'd'
-      const padLeft = 10 + row.depth * 16
+      const hasConstraint = task.constraintType && task.constraintType !== 'ASAP'
+      const durDays = task.kind === 'milestone' ? '0d' : Math.round(((task.end ?? m?.earlyFinish ?? 0) - (task.start ?? m?.earlyStart ?? 0)) / DAY) + 'd'
+      const padLeft = 10 + row.depth * 14
       const toggle = isSummary
         ? '<button class="chevron-btn" type="button" data-toggle="' + esc(task.id) + '" aria-label="Toggle ' + esc(task.name) + '">' + (expanded.has(task.id) ? CHEV_DOWN : CHEV_RIGHT) + '</button>'
         : '<span class="chevron-spacer"></span>'
       const dotClass = 'kind-dot ' + task.kind + (isCrit ? ' critical' : '')
+      const wbs = wbsCodes[task.id] || ''
+      const constraintPill = hasConstraint
+        ? '<span class="constraint-pill mono' + (m?.constraintViolated ? ' violated' : '') + '" title="' + esc(task.constraintType + (task.constraintDate ? ' ' + fmtShort(task.constraintDate) : '') + (m?.constraintViolated ? ' (conflict)' : '')) + '">' + esc(task.constraintType) + '</span>'
+        : ''
       const meta = task.kind === 'milestone' ? '◆' : durDays + ' · ' + Math.round((bar?.progress ?? task.progress ?? 0) * 100) + '%'
       return (
         '<div class="tree-row ' + (isSummary ? 'summary ' : '') + (selectedTaskId === task.id ? 'selected' : '') + '" data-select="' + esc(task.id) + '" style="padding-left:' + padLeft + 'px">' +
           toggle +
           '<span class="' + dotClass + '"></span>' +
+          '<span class="wbs-code mono">' + esc(wbs) + '</span>' +
           '<span class="row-name" title="' + esc(task.name) + '">' + esc(task.name) + '</span>' +
+          constraintPill +
           '<span class="row-meta mono">' + meta + '</span>' +
         '</div>'
       )
@@ -251,11 +304,15 @@ function renderAll() {
   }
 
   // Dependency SVG overlay
+  const depById = new Map(doc.dependencies.map((dep) => [dep.id, dep]))
   const depPathsHtml = layout.dependencyPaths
     .map((p) => {
+      const dep = depById.get(p.dependencyId)
+      const lagLabel = dep ? fmtLag(dep) : ''
+      const tip = p.type + (lagLabel ? ' ' + lagLabel + (dep?.lagUnit === 'workingDays' ? ' (working days)' : ' (elapsed)') : '')
       const cls = 'dep-path' + (p.isCritical ? ' critical' : '')
       const marker = p.isCritical ? 'url(#arrow-crit)' : 'url(#arrow-norm)'
-      return '<path class="' + cls + '" d="' + p.d + '" marker-end="' + marker + '" />'
+      return '<path class="' + cls + '" d="' + p.d + '" marker-end="' + marker + '"><title>' + esc(tip) + '</title></path>'
     })
     .join('')
   const svgHtml =
@@ -267,16 +324,31 @@ function renderAll() {
     depPathsHtml +
     '</svg>'
 
-  // Bars
+  // Bars + Baselines
   const barsHtml = layout.bars
     .map((bar) => {
       const task = taskById.get(bar.taskId)
+      const m = analysis.metrics[bar.taskId]
       const isCrit = Boolean(bar.isCritical)
       const isSel = selectedTaskId === bar.taskId
+      const hasConstraint = task.constraintType && task.constraintType !== 'ASAP'
+      const isViolated = Boolean(m?.constraintViolated)
+      const cTooltip = hasConstraint ? ' · ' + task.constraintType + ' ' + fmtShort(task.constraintDate) + (isViolated ? ' (conflict!)' : '') : ''
+      const baselineHtml =
+        showBaseline && bar.baseline
+          ? bar.kind === 'milestone'
+            ? '<div class="baseline-milestone" style="left:' + bar.baseline.x + 'px;top:' + (bar.y + 18) + 'px" title="Baseline: ' + fmtShort(task.baselineStart) + '"></div>'
+            : '<div class="baseline-bar" style="left:' + bar.baseline.x + 'px;top:' + (bar.y + bar.height + 2) + 'px;width:' + Math.max(6, bar.baseline.width) + 'px" title="Baseline"></div>'
+          : ''
+      const deadlineHtml = Number.isFinite(bar.deadlineX)
+        ? '<div class="deadline-marker' + (m?.deadlineMissed ? ' missed' : '') + '" style="left:' + bar.deadlineX + 'px;top:' + (bar.y - 2) + 'px;height:' + (bar.height + 6) + 'px" title="Deadline: ' + fmtShort(task.deadline) + (m?.deadlineMissed ? ' (missed!)' : '') + '"></div>'
+        : ''
       if (bar.kind === 'milestone') {
         return (
-          '<div class="milestone-bar' + (isCrit ? ' critical' : '') + (isSel ? ' selected' : '') + '" data-bar="' + esc(bar.taskId) + '" data-mode="move" style="left:' + bar.x + 'px;top:' + (bar.y + 4) + 'px" title="' + esc(task.name) + ' (' + fmtShort(task.start) + ')"></div>' +
-          '<span class="milestone-label" style="left:' + (bar.x + 14) + 'px;top:' + (bar.y + 4) + 'px">' + esc(task.name) + '</span>'
+          baselineHtml +
+          deadlineHtml +
+          '<div class="milestone-bar' + (isCrit ? ' critical' : '') + (isSel ? ' selected' : '') + (isViolated ? ' violated' : '') + '" data-bar="' + esc(bar.taskId) + '" data-mode="move" style="left:' + bar.x + 'px;top:' + (bar.y + 4) + 'px" title="' + esc(task.name) + ' (' + fmtShort(task.start) + ')' + esc(cTooltip) + '"></div>' +
+          '<span class="milestone-label" style="left:' + (bar.x + 14) + 'px;top:' + (bar.y + 4) + 'px">' + esc(task.name) + (hasConstraint ? ' <span class="constraint-pill mono' + (isViolated ? ' violated' : '') + '">' + esc(task.constraintType) + '</span>' : '') + '</span>'
         )
       }
       const cls = 'bar ' + bar.kind + (isCrit ? ' critical' : '') + (isSel ? ' selected' : '')
@@ -285,11 +357,17 @@ function renderAll() {
         zoom === 'month' && bar.width < 60
           ? ''
           : '<span class="' + (bar.width < 120 ? 'bar-label outside' : 'bar-label') + '">' + esc(task.name) + '</span>'
+      const pinHtml = hasConstraint
+        ? '<span class="bar-constraint' + (isViolated ? ' violated' : '') + '" title="' + esc(task.constraintType + ' ' + fmtShort(task.constraintDate) + (isViolated ? ' (conflict)' : '')) + '">' + (isViolated ? ICON_ALERT : ICON_PIN) + '</span>'
+        : ''
       const handle = bar.kind === 'task' ? '<div class="resize-handle" data-bar="' + esc(bar.taskId) + '" data-mode="resize" title="Drag to resize"></div>' : ''
       return (
-        '<div class="' + cls + '" data-bar="' + esc(bar.taskId) + '" data-mode="move" style="left:' + bar.x + 'px;top:' + bar.y + 'px;width:' + Math.max(8, bar.width) + 'px;height:' + bar.height + 'px" title="' + esc(task.name) + ' · ' + pct + '%">' +
+        baselineHtml +
+        deadlineHtml +
+        '<div class="' + cls + '" data-bar="' + esc(bar.taskId) + '" data-mode="move" style="left:' + bar.x + 'px;top:' + bar.y + 'px;width:' + Math.max(8, bar.width) + 'px;height:' + bar.height + 'px" title="' + esc(task.name) + ' · ' + pct + '%' + esc(cTooltip) + '">' +
           '<div class="bar-progress" style="width:' + pct + '%"></div>' +
           labelHtml +
+          pinHtml +
           handle +
         '</div>'
       )
@@ -372,10 +450,10 @@ function renderAll() {
     })
   })
 
-  renderInspector(doc, analysis)
+  renderInspector(doc, analysis, resourceLoad, wbsCodes)
 }
 
-function renderInspector(doc, analysis) {
+function renderInspector(doc, analysis, resourceLoad, wbsCodes) {
   const host = $('inspectorBody')
   const task = doc.tasks.find((t) => t.id === selectedTaskId) ?? doc.tasks[0]
   if (!task) {
@@ -388,6 +466,13 @@ function renderInspector(doc, analysis) {
   const freeDays = m ? Math.round(m.freeFloat / DAY) : 0
   const relatedDeps = doc.dependencies.filter((d) => d.predecessorId === task.id || d.successorId === task.id)
   const otherTasks = doc.tasks.filter((t) => t.id !== task.id)
+  const taskAssignments = (doc.assignments || []).filter((a) => a.taskId === task.id)
+  const siblings = doc.tasks.filter((t) => (t.parentId ?? null) === (task.parentId ?? null))
+  const sibIdx = siblings.findIndex((t) => t.id === task.id)
+  const canMoveUp = sibIdx > 0
+  const canMoveDown = sibIdx >= 0 && sibIdx < siblings.length - 1
+  const prevSiblingSummary = sibIdx > 0 && siblings[sibIdx - 1].kind === 'summary' ? siblings[sibIdx - 1] : null
+  const canOutdent = Boolean(task.parentId)
 
   const depsHtml = relatedDeps.length
     ? relatedDeps
@@ -400,7 +485,7 @@ function renderInspector(doc, analysis) {
             '<div class="dep-item">' +
               '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + arrow + esc(peer?.name ?? peerId) + '</span>' +
               '<span style="display:flex;align-items:center;gap:4px">' +
-                '<span class="dep-type mono">' + dep.type + (dep.lag ? '+' + Math.round(dep.lag / DAY) + 'd' : '') + '</span>' +
+                '<span class="dep-type mono" title="' + esc(dep.lagUnit === 'workingDays' ? 'Working-day lag/lead' : 'Elapsed lag/lead') + '">' + dep.type + fmtLag(dep) + '</span>' +
                 '<button class="dep-del" type="button" data-del-dep="' + esc(dep.id) + '" aria-label="Delete dependency">' + ICON_X + '</button>' +
               '</span>' +
             '</div>'
@@ -409,12 +494,48 @@ function renderInspector(doc, analysis) {
         .join('')
     : '<div style="font-size:11.5px;color:var(--text-muted)">No dependencies</div>'
 
+  const resHtml = taskAssignments.length
+    ? taskAssignments
+        .map((a) => {
+          const res = (doc.resources || []).find((r) => r.id === a.resourceId)
+          const loadInfo = resourceLoad.resources[a.resourceId]
+          const isOver = Boolean(loadInfo && loadInfo.overallocatedDays > 0)
+          return (
+            '<div class="res-item' + (isOver ? ' over' : '') + '">' +
+              '<span style="display:flex;align-items:center;gap:5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + ICON_USERS + esc(res?.name ?? a.resourceId) + '</span>' +
+              '<span class="res-badge mono' + (isOver ? ' over' : '') + '">' + Math.round(a.units * 100) + '%' + (isOver ? ' · peak ' + Math.round(loadInfo.peakUnits * 100) + '%' : '') + '</span>' +
+            '</div>'
+          )
+        })
+        .join('')
+    : '<div style="font-size:11.5px;color:var(--text-muted)">No resources assigned</div>'
+
+  const cType = task.constraintType ?? 'ASAP'
+  const needsDate = !['ASAP', 'ALAP'].includes(cType)
+  const hasConstraint = cType !== 'ASAP'
+  const hasVariance = m && (Number.isFinite(m.startVariance) || Number.isFinite(m.endVariance))
+  const wbs = wbsCodes[task.id] || ''
+
   host.innerHTML =
     '<div class="insp-head">' +
-      '<div class="insp-title">' + esc(task.name) + '</div>' +
+      '<div class="insp-title"><span class="mono" style="color:var(--text-muted);font-size:12px;margin-right:6px">' + esc(wbs) + '</span>' + esc(task.name) + '</div>' +
       '<div class="badges">' +
         '<span class="badge">' + esc(task.kind) + '</span>' +
         (m?.isCritical ? '<span class="badge critical">Critical Path</span>' : '<span class="badge slack">Slack ' + slackDays + 'd</span>') +
+        (hasConstraint ? '<span class="badge constraint mono">' + esc(cType) + '</span>' : '') +
+        (task.manuallyScheduled ? '<span class="badge">Manual</span>' : '') +
+        (m?.deadlineMissed ? '<span class="badge warning">Deadline Missed</span>' : '') +
+        (m?.constraintViolated ? '<span class="badge warning">Conflict</span>' : '') +
+      '</div>' +
+    '</div>' +
+
+    '<div class="section-card">' +
+      '<div class="section-label">WBS Order</div>' +
+      '<div class="move-row">' +
+        '<button class="btn" id="btnMoveUp" type="button" title="Move up among siblings"' + (canMoveUp ? '' : ' disabled') + '>' + ICON_UP + '</button>' +
+        '<button class="btn" id="btnMoveDown" type="button" title="Move down among siblings"' + (canMoveDown ? '' : ' disabled') + '>' + ICON_DOWN + '</button>' +
+        '<button class="btn" id="btnOutdent" type="button" title="Outdent to parent level"' + (canOutdent ? '' : ' disabled') + '>' + ICON_LEFT + '</button>' +
+        '<button class="btn" id="btnIndent" type="button" title="Indent under previous summary"' + (prevSiblingSummary ? '' : ' disabled') + '>' + ICON_RIGHT + '</button>' +
       '</div>' +
     '</div>' +
 
@@ -426,15 +547,39 @@ function renderInspector(doc, analysis) {
             '<div class="field"><label for="inspStart">Start</label><input id="inspStart" type="date" value="' + toIso(task.start) + '" /></div>' +
             '<div class="field"><label for="inspEnd">End</label><input id="inspEnd" type="date" value="' + toIso(task.end) + '"' + (task.kind === 'milestone' ? ' disabled' : '') + ' /></div>' +
           '</div>' +
+          '<div class="field"><label for="inspDeadline">Deadline (soft target)</label><input id="inspDeadline" type="date" value="' + toIso(task.deadline) + '" /></div>' +
+          '<label class="check-row" for="inspManual"><span>Manually scheduled</span><input id="inspManual" type="checkbox"' + (task.manuallyScheduled ? ' checked' : '') + ' /></label>' +
           (task.kind === 'task'
             ? '<div class="field"><label for="inspProgress"><span>Progress</span><span class="mono" id="inspPctVal">' + Math.round((task.progress ?? 0) * 100) + '%</span></label><input id="inspProgress" type="range" min="0" max="100" step="5" value="' + Math.round((task.progress ?? 0) * 100) + '" /></div>'
             : '')
         : '<div style="font-size:11.5px;color:var(--text-muted)">Summary dates and progress roll up from child tasks.</div>') +
     '</div>' +
 
+    (task.kind !== 'summary'
+      ? '<div class="section-card">' +
+          '<div class="section-label">Scheduling Constraint</div>' +
+          '<div class="field-row">' +
+            '<div class="field"><label for="inspConstraintType">Type</label>' +
+              '<select id="inspConstraintType">' +
+                ['ASAP', 'ALAP', 'SNET', 'SNLT', 'FNET', 'FNLT', 'MSO', 'MFO'].map((t) => '<option value="' + t + '"' + (cType === t ? ' selected' : '') + '>' + t + '</option>').join('') +
+              '</select>' +
+            '</div>' +
+            '<div class="field"><label for="inspConstraintDate">Date</label>' +
+              '<input id="inspConstraintDate" type="date" value="' + (needsDate ? toIso(task.constraintDate) : '') + '"' + (needsDate ? '' : ' disabled') + ' />' +
+            '</div>' +
+          '</div>' +
+          (m?.constraintViolated
+            ? '<div class="constraint-warn">' + ICON_ALERT + '<span>Constraint conflicts with dependencies or duration.</span></div>'
+            : '') +
+          (m?.deadlineMissed
+            ? '<div class="constraint-warn">' + ICON_ALERT + '<span>Deadline missed by ' + fmtVar(m.deadlineVariance) + '.</span></div>'
+            : '') +
+        '</div>'
+      : '') +
+
     (m
       ? '<div class="section-card">' +
-          '<div class="section-label">CPM Schedule Metrics</div>' +
+          '<div class="section-label">CPM &amp; Baseline Metrics</div>' +
           '<div class="cpm-grid">' +
             '<div class="cpm-cell"><span>Early Start</span><strong class="mono">' + fmtShort(m.earlyStart) + '</strong></div>' +
             '<div class="cpm-cell"><span>Early Finish</span><strong class="mono">' + fmtShort(m.earlyFinish) + '</strong></div>' +
@@ -442,9 +587,18 @@ function renderInspector(doc, analysis) {
             '<div class="cpm-cell"><span>Late Finish</span><strong class="mono">' + fmtShort(m.lateFinish) + '</strong></div>' +
             '<div class="cpm-cell"><span>Total Float</span><strong class="mono">' + slackDays + 'd</strong></div>' +
             '<div class="cpm-cell"><span>Free Float</span><strong class="mono">' + freeDays + 'd</strong></div>' +
+            (hasVariance
+              ? '<div class="cpm-cell"><span>Start Var</span><strong class="mono ' + varClass(m.startVariance) + '">' + fmtVar(m.startVariance) + '</strong></div>' +
+                '<div class="cpm-cell"><span>End Var</span><strong class="mono ' + varClass(m.endVariance) + '">' + fmtVar(m.endVariance) + '</strong></div>'
+              : '') +
           '</div>' +
         '</div>'
       : '') +
+
+    '<div class="section-card">' +
+      '<div class="section-label">Resources</div>' +
+      '<div class="res-list">' + resHtml + '</div>' +
+    '</div>' +
 
     '<div class="section-card">' +
       '<div class="section-label">Dependencies</div>' +
@@ -452,13 +606,56 @@ function renderInspector(doc, analysis) {
       (otherTasks.length
         ? '<div class="dep-add">' +
             '<select id="depPred">' + otherTasks.map((t) => '<option value="' + esc(t.id) + '">' + esc(t.name) + '</option>').join('') + '</select>' +
-            '<select id="depType"><option value="FS">FS</option><option value="SS">SS</option><option value="FF">FF</option><option value="SF">SF</option></select>' +
-            '<button class="btn" id="btnAddDep" type="button">Add</button>' +
+            '<div class="dep-add-row">' +
+              '<select id="depType" aria-label="Dependency type"><option value="FS">FS</option><option value="SS">SS</option><option value="FF">FF</option><option value="SF">SF</option></select>' +
+              '<input id="depLag" type="number" min="-30" max="60" step="1" value="0" aria-label="Lag or negative lead" title="Positive = lag, negative = lead" />' +
+              '<select id="depLagUnit" aria-label="Lag unit" title="Lag unit"><option value="workingDays">wd</option><option value="ms">d</option></select>' +
+              '<button class="btn" id="btnAddDep" type="button">Add</button>' +
+            '</div>' +
           '</div>'
         : '') +
     '</div>' +
 
     '<button class="btn btn-danger" id="btnDeleteTask" type="button">' + ICON_TRASH + (task.kind === 'summary' ? 'Delete Phase & Children' : 'Delete Task') + '</button>'
+
+  $('btnMoveUp').onclick = () => {
+    if (!canMoveUp) return
+    commitCommand({ type: 'task.move', taskId: task.id, beforeTaskId: siblings[sibIdx - 1].id }, 'Moved up')
+    renderAll()
+  }
+  $('btnMoveDown').onclick = () => {
+    if (!canMoveDown) return
+    commitCommand({ type: 'task.move', taskId: task.id, afterTaskId: siblings[sibIdx + 1].id }, 'Moved down')
+    renderAll()
+  }
+  $('btnOutdent').onclick = () => {
+    if (!canOutdent) return
+    const parent = doc.tasks.find((t) => t.id === task.parentId)
+    const nextParent = parent?.parentId ?? null
+    commitCommand({ type: 'task.move', taskId: task.id, parentId: nextParent, afterTaskId: task.parentId }, 'Outdented task')
+    renderAll()
+  }
+  $('btnIndent').onclick = () => {
+    if (!prevSiblingSummary) return
+    expanded.add(prevSiblingSummary.id)
+    commitCommand({ type: 'task.move', taskId: task.id, parentId: prevSiblingSummary.id }, 'Indented under ' + prevSiblingSummary.name)
+    renderAll()
+  }
+  const dlEl = $('inspDeadline')
+  if (dlEl) {
+    dlEl.onchange = () => {
+      const next = dlEl.value ? d(dlEl.value) : undefined
+      commitCommand({ type: 'task.update', taskId: task.id, patch: { deadline: next } }, next ? 'Updated deadline' : 'Cleared deadline')
+      renderAll()
+    }
+  }
+  const manualEl = $('inspManual')
+  if (manualEl) {
+    manualEl.onchange = () => {
+      commitCommand({ type: 'task.update', taskId: task.id, patch: { manuallyScheduled: manualEl.checked } }, manualEl.checked ? 'Pinned as manual' : 'Auto-scheduled')
+      renderAll()
+    }
+  }
 
   $('inspName').onchange = (e) => {
     commitCommand({ type: 'task.update', taskId: task.id, patch: { name: e.target.value.trim() || task.name } }, 'Renamed task')
@@ -491,6 +688,32 @@ function renderInspector(doc, analysis) {
       renderAll()
     }
   }
+  const cTypeEl = $('inspConstraintType')
+  const cDateEl = $('inspConstraintDate')
+  if (cTypeEl) {
+    cTypeEl.onchange = () => {
+      const nextType = cTypeEl.value
+      if (nextType === 'ASAP' || nextType === 'ALAP') {
+        commitCommand({ type: 'task.update', taskId: task.id, patch: { constraintType: nextType, constraintDate: undefined } }, 'Set ' + nextType)
+      } else {
+        const defaultDate = Number.isFinite(task.constraintDate)
+          ? task.constraintDate
+          : nextType === 'FNLT' || nextType === 'MFO' || nextType === 'FNET'
+            ? (task.end ?? task.start)
+            : task.start
+        commitCommand({ type: 'task.update', taskId: task.id, patch: { constraintType: nextType, constraintDate: defaultDate } }, 'Set ' + nextType + ' constraint')
+      }
+      renderAll()
+    }
+  }
+  if (cDateEl) {
+    cDateEl.onchange = () => {
+      const dt = d(cDateEl.value)
+      if (!Number.isFinite(dt)) return
+      commitCommand({ type: 'task.update', taskId: task.id, patch: { constraintType: cTypeEl.value, constraintDate: dt } }, 'Updated constraint date')
+      renderAll()
+    }
+  }
   host.querySelectorAll('[data-del-dep]').forEach((btn) => {
     btn.onclick = () => {
       commitCommand({ type: 'dependency.delete', dependencyId: btn.dataset.delDep }, 'Removed dependency')
@@ -502,8 +725,17 @@ function renderInspector(doc, analysis) {
     addDepBtn.onclick = () => {
       const predId = $('depPred').value
       const type = $('depType').value
+      const lagRaw = Math.round(Number($('depLag').value) || 0)
+      const lagUnit = $('depLagUnit').value
       const id = 'dep-' + predId + '-' + task.id + '-' + Date.now().toString(36)
-      commitCommand({ type: 'dependency.create', dependency: { id, predecessorId: predId, successorId: task.id, type } }, 'Added ' + type + ' dependency')
+      const dependency = { id, predecessorId: predId, successorId: task.id, type }
+      if (lagRaw !== 0) {
+        dependency.lagUnit = lagUnit
+        dependency.lag = lagUnit === 'workingDays' ? lagRaw : lagRaw * DAY
+      }
+      const sign = lagRaw > 0 ? '+' : ''
+      const label = type + (lagRaw !== 0 ? sign + lagRaw + (lagUnit === 'workingDays' ? 'wd' : 'd') : '')
+      commitCommand({ type: 'dependency.create', dependency }, 'Added ' + label + ' dependency')
       renderAll()
     }
   }
@@ -546,16 +778,41 @@ $('btnWeekends').onclick = () => {
   renderAll()
 }
 
+$('btnBaseline').onclick = () => {
+  showBaseline = !showBaseline
+  $('btnBaseline').classList.toggle('active', showBaseline)
+  $('btnBaseline').setAttribute('aria-pressed', String(showBaseline))
+  $('btnBaseline').textContent = showBaseline ? 'Show' : 'Hidden'
+  renderAll()
+}
+
+$('btnSaveBaseline').onclick = () => {
+  const snapped = captureBaseline(store.getSnapshot().document)
+  const cmds = snapped.tasks
+    .filter((t) => Number.isFinite(t.baselineStart) && Number.isFinite(t.baselineEnd))
+    .map((t) => ({
+      type: 'task.update',
+      taskId: t.id,
+      patch: { baselineStart: t.baselineStart, baselineEnd: t.baselineEnd },
+    }))
+  if (!cmds.length) return
+  commitCommand({ type: 'batch', commands: cmds }, 'Captured baseline for ' + cmds.length + ' task(s)')
+  if (!showBaseline) $('btnBaseline').click()
+  else renderAll()
+}
+
 $('btnAutoSchedule').onclick = () => {
   const doc = store.getSnapshot().document
   const cal = calendar()
   const res = scheduleDocument(doc, cal ? { calendar: cal } : {})
-  if (res.diagnostics.length) {
-    showToast(res.diagnostics[0].message)
+  const fatal = res.diagnostics.find((diag) => diag.severity === 'error')
+  if (fatal) {
+    showToast(fatal.message)
     return
   }
   if (!res.changes.length) {
-    showToast('Schedule already satisfies all constraints')
+    const warn = res.diagnostics.find((diag) => diag.severity === 'warning')
+    showToast(warn ? warn.message : 'Schedule already satisfies all constraints')
     return
   }
   const cmds = res.changes.map((c) => ({
@@ -563,14 +820,14 @@ $('btnAutoSchedule').onclick = () => {
     taskId: c.taskId,
     patch: { start: c.toStart, end: c.toEnd },
   }))
-  commitCommand({ type: 'batch', commands: cmds }, 'Scheduled ' + res.changes.length + ' task(s) (1 undo step)')
+  const warnCount = res.diagnostics.filter((diag) => diag.severity === 'warning').length
+  const note = warnCount ? ' (' + warnCount + ' warning' + (warnCount > 1 ? 's' : '') + ')' : ' (1 undo step)'
+  commitCommand({ type: 'batch', commands: cmds }, 'Scheduled ' + res.changes.length + ' task(s)' + note)
   renderAll()
 }
 
 $('btnUndo').onclick = () => {
   if (store.undo()) {
-    undoDepth = Math.max(0, undoDepth - 1)
-    redoDepth += 1
     syncUndoButtons()
     showToast('Undid last action')
     renderAll()
@@ -579,8 +836,6 @@ $('btnUndo').onclick = () => {
 
 $('btnRedo').onclick = () => {
   if (store.redo()) {
-    redoDepth = Math.max(0, redoDepth - 1)
-    undoDepth += 1
     syncUndoButtons()
     showToast('Redid action')
     renderAll()
@@ -602,8 +857,6 @@ $('btnReset').onclick = () => {
   store = createGanttStore(createDemoDocument())
   expanded = new Set(['phase-1', 'phase-2', 'phase-3'])
   selectedTaskId = 'core-api'
-  undoDepth = 0
-  redoDepth = 0
   syncUndoButtons()
   showToast('Demo reset')
   renderAll()
@@ -652,9 +905,32 @@ $('taskForm').onsubmit = (e) => {
   }
 }
 
+// Responsive drawers
+function closeDrawers() {
+  $('treePane').classList.remove('drawer-open')
+  $('inspectorPane').classList.remove('drawer-open')
+  $('drawerBackdrop').classList.remove('open')
+}
+$('btnOpenTree').onclick = () => {
+  closeDrawers()
+  $('treePane').classList.add('drawer-open')
+  $('drawerBackdrop').classList.add('open')
+}
+$('btnCloseTree').onclick = closeDrawers
+$('btnOpenInspector').onclick = () => {
+  closeDrawers()
+  $('inspectorPane').classList.add('drawer-open')
+  $('drawerBackdrop').classList.add('open')
+}
+$('btnCloseInspector').onclick = closeDrawers
+$('drawerBackdrop').onclick = closeDrawers
+
 // Keyboard shortcuts
 window.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') modal.classList.remove('open')
+  if (e.key === 'Escape') {
+    modal.classList.remove('open')
+    closeDrawers()
+  }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !['INPUT', 'SELECT'].includes(document.activeElement.tagName)) {
     e.preventDefault()
     if (e.shiftKey) $('btnRedo').click()
