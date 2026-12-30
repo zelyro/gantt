@@ -1,11 +1,12 @@
 const TASK_KINDS = new Set(['task', 'summary', 'milestone'])
-const DEPENDENCY_TYPES = new Set(['FS'])
+const DEPENDENCY_TYPES = new Set(['FS', 'SS', 'FF', 'SF'])
 const COMMAND_TYPES = new Set([
   'task.create',
   'task.update',
   'task.delete',
   'dependency.create',
   'dependency.delete',
+  'batch',
 ])
 
 const clone = (value) => structuredClone(value)
@@ -210,12 +211,11 @@ function stateFromDocument(document) {
   }
 }
 
-function applyCommand(state, command) {
-  const document = clone(state.document)
+function applyCommandOnDocument(document, command) {
   switch (command.type) {
     case 'task.create': {
       if (!command.task || typeof command.task !== 'object') {
-        return { diagnostics: [diagnostic('task.invalid', 'Every task must be an object')] }
+        return [diagnostic('task.invalid', 'Every task must be an object')]
       }
       const nextTask = clone(command.task)
       nextTask.progress = nextTask.progress ?? 0
@@ -224,13 +224,13 @@ function applyCommand(state, command) {
     }
     case 'task.update': {
       const task = document.tasks.find((item) => item.id === command.taskId)
-      if (!task) return { diagnostics: [diagnostic('task.not-found', `Task not found: ${command.taskId}`)] }
+      if (!task) return [diagnostic('task.not-found', `Task not found: ${command.taskId}`)]
       if (!command.patch || typeof command.patch !== 'object') {
-        return { diagnostics: [diagnostic('task.invalid', 'Task patch must be an object', { taskIds: [command.taskId] })] }
+        return [diagnostic('task.invalid', 'Task patch must be an object', { taskIds: [command.taskId] })]
       }
       const patch = clone(command.patch)
       if (Object.hasOwn(patch, 'id') && patch.id !== command.taskId) {
-        return { diagnostics: [diagnostic('task.id-immutable', 'Task id cannot be changed via task.update', { taskIds: [command.taskId] })] }
+        return [diagnostic('task.id-immutable', 'Task id cannot be changed via task.update', { taskIds: [command.taskId] })]
       }
       Object.assign(task, patch)
       task.progress = task.progress ?? 0
@@ -238,7 +238,7 @@ function applyCommand(state, command) {
     }
     case 'task.delete': {
       const existing = document.tasks.find((task) => task.id === command.taskId)
-      if (!existing) return { diagnostics: [diagnostic('task.not-found', `Task not found: ${command.taskId}`)] }
+      if (!existing) return [diagnostic('task.not-found', `Task not found: ${command.taskId}`)]
       const ids = new Set([command.taskId])
       if (command.cascade) {
         let changed = true
@@ -262,12 +262,32 @@ function applyCommand(state, command) {
     case 'dependency.delete': {
       const before = document.dependencies.length
       document.dependencies = document.dependencies.filter((dependency) => dependency.id !== command.dependencyId)
-      if (before === document.dependencies.length) return { diagnostics: [diagnostic('dependency.not-found', `Dependency not found: ${command.dependencyId}`)] }
+      if (before === document.dependencies.length) return [diagnostic('dependency.not-found', `Dependency not found: ${command.dependencyId}`)]
+      break
+    }
+    case 'batch': {
+      if (!Array.isArray(command.commands)) {
+        return [diagnostic('command.invalid', 'Batch commands must be an array')]
+      }
+      for (const inner of command.commands) {
+        if (!inner || !COMMAND_TYPES.has(inner.type)) {
+          return [diagnostic('command.unsupported', `Unsupported command: ${inner?.type}`)]
+        }
+        const innerErrors = applyCommandOnDocument(document, inner)
+        if (innerErrors.length) return innerErrors
+      }
       break
     }
     default:
-      return { diagnostics: [diagnostic('command.unsupported', `Unsupported command: ${command.type}`)] }
+      return [diagnostic('command.unsupported', `Unsupported command: ${command.type}`)]
   }
+  return []
+}
+
+function applyCommand(state, command) {
+  const document = clone(state.document)
+  const commandErrors = applyCommandOnDocument(document, command)
+  if (commandErrors.length) return { diagnostics: commandErrors }
   const diagnostics = validateDocument(document)
   return diagnostics.length ? { diagnostics } : { state: { document, revision: state.revision + 1 }, diagnostics: [] }
 }

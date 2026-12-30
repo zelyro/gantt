@@ -17,6 +17,8 @@ const EXPORTS = [
   'flattenVisibleTasks',
   'datedTaskRange',
   'layoutGantt',
+  'createWorkingCalendar',
+  'scheduleDocument',
 ]
 
 function stripModuleSyntax(source, label) {
@@ -29,10 +31,11 @@ function stripModuleSyntax(source, label) {
   return withoutExports.trim()
 }
 
-const [core, time, layout, types] = await Promise.all([
+const [core, time, layout, schedule, types] = await Promise.all([
   fs.readFile(path.resolve(root, 'src/core.mjs'), 'utf8'),
   fs.readFile(path.resolve(root, 'src/time.mjs'), 'utf8'),
   fs.readFile(path.resolve(root, 'src/layout.mjs'), 'utf8'),
+  fs.readFile(path.resolve(root, 'src/schedule.mjs'), 'utf8'),
   fs.readFile(path.resolve(root, 'src/index.d.ts'), 'utf8'),
 ])
 
@@ -40,6 +43,7 @@ const body = [
   stripModuleSyntax(core, 'src/core.mjs'),
   stripModuleSyntax(time, 'src/time.mjs'),
   stripModuleSyntax(layout, 'src/layout.mjs'),
+  stripModuleSyntax(schedule, 'src/schedule.mjs'),
 ].join('\n\n')
 
 const exportList = EXPORTS.map((name) => `  ${name},`).join('\n')

@@ -33,6 +33,7 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
+    "build:demo": "npm run build && node scripts/build-demo.mjs",
     "validate": "node scripts/validate.mjs",
     "test": "npm run build && node --test",
     "check": "npm run validate && npm test"

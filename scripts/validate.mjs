@@ -10,13 +10,20 @@ const required = [
   'SPEC.md',
   'specs/012-gantt-foundation.md',
   'specs/013-timeline-layout.md',
+  'specs/014-scheduling-critical-path.md',
+  'specs/015-live-demo.md',
+  '.github/workflows/ci.yml',
+  '.github/workflows/publish.yml',
   'src/core.mjs',
   'src/time.mjs',
   'src/layout.mjs',
+  'src/schedule.mjs',
   'src/index.d.ts',
   'scripts/build.mjs',
+  'scripts/build-demo.mjs',
   'test/core.test.mjs',
   'test/timeline.test.mjs',
+  'test/schedule.test.mjs',
 ]
 
 for (const relative of required) {
@@ -41,6 +48,8 @@ const expectedExports = [
   'flattenVisibleTasks',
   'datedTaskRange',
   'layoutGantt',
+  'createWorkingCalendar',
+  'scheduleDocument',
 ]
 for (const name of expectedExports) {
   if (!dts.includes(`export function ${name}(`)) {

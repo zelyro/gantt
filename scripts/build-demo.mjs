@@ -1,0 +1,1575 @@
+import fs from 'node:fs/promises'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const distMjs = path.resolve(root, 'dist/index.mjs')
+const demoDir = path.resolve(root, 'demo')
+const pkg = JSON.parse(await fs.readFile(path.resolve(root, 'package.json'), 'utf8'))
+
+const brandMarkInner = `<defs>
+    <linearGradient id="z-bg" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E1F36" />
+      <stop offset="100%" stop-color="#0E0E16" />
+    </linearGradient>
+    <linearGradient id="z-border" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4CD7F6" stop-opacity="0.72" />
+      <stop offset="50%" stop-color="#6063EE" stop-opacity="0.45" />
+      <stop offset="100%" stop-color="#A078FF" stop-opacity="0.72" />
+    </linearGradient>
+    <linearGradient id="z-diag" x1="22" y1="9.5" x2="10" y2="22.5" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4CD7F6" />
+      <stop offset="50%" stop-color="#7073FF" />
+      <stop offset="100%" stop-color="#A078FF" />
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="30" height="30" rx="8.5" fill="url(#z-bg)" stroke="url(#z-border)" stroke-width="1.5" />
+  <rect x="8.5" y="8.25" width="15" height="3.25" rx="1.625" fill="#4CD7F6" />
+  <rect x="8.5" y="20.5" width="15" height="3.25" rx="1.625" fill="#A078FF" />
+  <path d="M21.85 9.85 10.15 22.15" stroke="url(#z-diag)" stroke-width="3.25" stroke-linecap="round" />`
+
+const faviconSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32" fill="none">\n  ${brandMarkInner}\n</svg>\n`
+const logoSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 32 32" fill="none">\n  ${brandMarkInner}\n</svg>\n`
+
+const stylesCss = `:root {
+  color-scheme: dark;
+  --bg: #13131b;
+  --surface-lowest: #0d0d15;
+  --surface-low: #1b1b23;
+  --surface: #1f1f27;
+  --surface-high: #292932;
+  --border: #2c2c38;
+  --border-strong: #464554;
+  --text: #e4e1ed;
+  --text-secondary: #c7c4d7;
+  --text-muted: #908fa0;
+  --primary: #c0c1ff;
+  --primary-solid: #6063ee;
+  --primary-soft: rgba(128, 131, 255, 0.14);
+  --secondary: #4cd7f6;
+  --secondary-soft: rgba(76, 215, 246, 0.12);
+  --tertiary: #d0bcff;
+  --tertiary-soft: rgba(160, 120, 255, 0.14);
+  --critical: #fb7185;
+  --critical-soft: rgba(251, 113, 133, 0.16);
+  --success: #34d399;
+  --success-soft: rgba(52, 211, 153, 0.14);
+  --weekend-bg: rgba(255, 255, 255, 0.025);
+  --nav-bg: rgba(19, 19, 27, 0.88);
+  --grid-line: rgba(199, 196, 215, 0.075);
+  --shadow: 0 20px 52px rgba(0, 0, 0, 0.52);
+  --row-h: 40px;
+  --header-h: 50px;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #fcf8ff;
+  --surface-lowest: #ffffff;
+  --surface-low: #f5f2fe;
+  --surface: #efecf8;
+  --surface-high: #e6e2f2;
+  --border: #dcd8ea;
+  --border-strong: #c7c4d7;
+  --text: #1b1b23;
+  --text-secondary: #464554;
+  --text-muted: #767586;
+  --primary: #4648d4;
+  --primary-solid: #4648d4;
+  --primary-soft: rgba(70, 72, 212, 0.1);
+  --secondary: #00687a;
+  --secondary-soft: rgba(0, 104, 122, 0.1);
+  --tertiary: #6b38d4;
+  --tertiary-soft: rgba(107, 56, 212, 0.1);
+  --critical: #e11d48;
+  --critical-soft: rgba(225, 29, 72, 0.12);
+  --success: #059669;
+  --success-soft: rgba(5, 150, 105, 0.12);
+  --weekend-bg: rgba(27, 27, 35, 0.035);
+  --nav-bg: rgba(252, 248, 255, 0.9);
+  --grid-line: rgba(27, 27, 35, 0.075);
+  --shadow: 0 18px 46px rgba(27, 27, 35, 0.14);
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; background: var(--bg); color: var(--text); }
+body {
+  font-family: "Hanken Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+.mono { font-family: "DM Mono", monospace; font-variant-numeric: tabular-nums; }
+:where(button, a, input, select):focus-visible { outline: 2px solid var(--secondary); outline-offset: 2px; }
+
+/* Scrollbars */
+::-webkit-scrollbar { width: 7px; height: 7px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background: var(--border-strong); }
+
+/* Topbar */
+.topbar {
+  flex-shrink: 0;
+  height: 58px;
+  background: var(--nav-bg);
+  backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 16px;
+  gap: 12px;
+  z-index: 30;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--text);
+  text-decoration: none;
+  font-family: "DM Sans", sans-serif;
+  font-weight: 700;
+  font-size: 16px;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+.brand-sep { color: var(--text-muted); font-weight: 500; }
+.ver {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--tertiary);
+  background: var(--tertiary-soft);
+  border: 1px solid rgba(160, 120, 255, 0.28);
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
+.toolbar-group { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; flex-shrink: 0; }
+.seg {
+  display: inline-flex;
+  background: var(--surface-lowest);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 2px;
+}
+.seg button {
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: transparent;
+  border: none;
+  padding: 5px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.seg button.active { background: var(--primary-soft); color: var(--primary); }
+.seg button:hover:not(.active) { color: var(--text); }
+
+.btn {
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-low);
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  white-space: nowrap;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+.btn:hover:not(:disabled) { background: var(--surface-high); color: var(--text); border-color: var(--border-strong); }
+.btn:disabled { opacity: 0.42; cursor: not-allowed; }
+.btn-primary {
+  background: var(--primary-solid);
+  border-color: transparent;
+  color: #fff;
+}
+.btn-primary:hover:not(:disabled) { filter: brightness(1.09); color: #fff; border-color: transparent; }
+.btn-toggle.active {
+  background: var(--critical-soft);
+  border-color: rgba(251, 113, 133, 0.45);
+  color: var(--critical);
+}
+.btn-toggle.weekend.active {
+  background: var(--secondary-soft);
+  border-color: rgba(76, 215, 246, 0.4);
+  color: var(--secondary);
+}
+.icon-btn { width: 32px; padding: 0; justify-content: center; }
+
+/* Status strip */
+.status-strip {
+  flex-shrink: 0;
+  height: 36px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-lowest);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 16px;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.stats { display: flex; align-items: center; gap: 16px; overflow-x: auto; white-space: nowrap; }
+.stat strong { color: var(--text); font-weight: 600; }
+.stat .crit-num { color: var(--critical); }
+.hint { font-size: 11.5px; white-space: nowrap; }
+
+/* Main 3-pane shell */
+.shell {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr) 312px;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Left Task Tree */
+.tree-pane {
+  border-right: 1px solid var(--border);
+  background: var(--surface-lowest);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.pane-head {
+  flex-shrink: 0;
+  height: var(--header-h);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+}
+.tree-body {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.tree-row {
+  height: var(--row-h);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--grid-line);
+  cursor: pointer;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  transition: background 90ms ease;
+}
+.tree-row:hover { background: var(--surface-low); color: var(--text); }
+.tree-row.selected { background: var(--primary-soft); color: var(--text); }
+.tree-row.summary { font-weight: 600; color: var(--text); }
+.chevron-btn {
+  width: 20px;
+  height: 20px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.chevron-btn:hover { background: var(--surface-high); color: var(--text); }
+.chevron-spacer { width: 20px; flex-shrink: 0; }
+.kind-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--primary-solid);
+  flex-shrink: 0;
+}
+.kind-dot.milestone {
+  border-radius: 2px;
+  transform: rotate(45deg);
+  background: var(--secondary);
+}
+.kind-dot.summary {
+  background: var(--tertiary);
+  width: 9px;
+  height: 5px;
+  border-radius: 2px;
+}
+.kind-dot.critical { background: var(--critical); }
+.row-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.row-meta {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+/* Center Timeline */
+.timeline-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg);
+}
+.timeline-header {
+  flex-shrink: 0;
+  height: var(--header-h);
+  overflow: hidden;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-low);
+  position: relative;
+}
+.timeline-header-inner {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+}
+.header-tier-top {
+  position: relative;
+  height: 21px;
+  border-bottom: 1px solid var(--grid-line);
+}
+.header-tier-bottom {
+  position: relative;
+  height: 29px;
+}
+.tick-month {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  padding-left: 8px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  border-left: 1px solid var(--border);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  user-select: none;
+}
+.tick-day {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  font-size: 10.5px;
+  line-height: 1;
+  color: var(--text-muted);
+  border-left: 1px solid var(--grid-line);
+  overflow: hidden;
+  user-select: none;
+}
+.tick-day .wd {
+  font-size: 9px;
+  opacity: 0.72;
+}
+.tick-day .dn {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.tick-day.weekend {
+  background: var(--weekend-bg);
+}
+.tick-day.weekend .dn {
+  color: var(--text-muted);
+}
+.tick-label {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  padding-left: 8px;
+  font-size: 11px;
+  color: var(--text-muted);
+  border-left: 1px solid var(--border);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  user-select: none;
+}
+.timeline-scroll {
+  flex: 1;
+  overflow: auto;
+  position: relative;
+}
+.timeline-canvas {
+  position: relative;
+  min-width: 100%;
+  min-height: 100%;
+}
+.row-band {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: var(--row-h);
+  border-bottom: 1px solid var(--grid-line);
+}
+.row-band.selected { background: rgba(128, 131, 255, 0.06); }
+.grid-line-v {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--grid-line);
+  pointer-events: none;
+}
+.weekend-band {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--weekend-bg);
+  pointer-events: none;
+}
+.dep-svg {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: visible;
+}
+.dep-path {
+  fill: none;
+  stroke: var(--text-muted);
+  stroke-width: 1.5;
+  opacity: 0.68;
+  transition: stroke 120ms ease, opacity 120ms ease;
+}
+.dep-path.critical {
+  stroke: var(--critical);
+  stroke-width: 2;
+  opacity: 0.95;
+}
+
+/* Bars */
+.bar {
+  position: absolute;
+  border-radius: 6px;
+  background: rgba(96, 99, 238, 0.28);
+  border: 1px solid rgba(128, 131, 255, 0.62);
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+  display: flex;
+  align-items: center;
+  overflow: visible;
+  transition: box-shadow 100ms ease, border-color 100ms ease;
+}
+.bar:hover { border-color: var(--secondary); box-shadow: 0 0 0 2px var(--secondary-soft); }
+.bar.selected { border-color: var(--secondary); box-shadow: 0 0 0 2px var(--secondary-soft); }
+.bar.dragging { cursor: grabbing; opacity: 0.9; z-index: 15; }
+.bar.critical {
+  background: rgba(251, 113, 133, 0.24);
+  border-color: var(--critical);
+}
+.bar.critical .bar-progress { background: rgba(251, 113, 133, 0.58); }
+.bar-progress {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-radius: 5px;
+  background: rgba(96, 99, 238, 0.65);
+  pointer-events: none;
+}
+.bar.summary {
+  background: rgba(160, 120, 255, 0.2);
+  border: 1.5px solid var(--tertiary);
+  border-radius: 4px 4px 2px 2px;
+  cursor: pointer;
+}
+.bar.summary .bar-progress { background: rgba(160, 120, 255, 0.5); border-radius: 3px 3px 1px 1px; }
+.bar.summary.critical { border-color: var(--critical); background: rgba(251, 113, 133, 0.16); }
+.bar.summary.critical .bar-progress { background: rgba(251, 113, 133, 0.42); }
+.bar-label {
+  position: relative;
+  z-index: 2;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text);
+  padding: 0 8px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.bar-label.outside {
+  position: absolute;
+  left: calc(100% + 8px);
+  padding: 0;
+  color: var(--text-secondary);
+}
+.resize-handle {
+  position: absolute;
+  top: -1px;
+  bottom: -1px;
+  right: -2px;
+  width: 8px;
+  cursor: ew-resize;
+  border-radius: 0 6px 6px 0;
+  z-index: 4;
+}
+.resize-handle:hover { background: rgba(76, 215, 246, 0.55); }
+.milestone-bar {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  transform: translate(-50%, 0) rotate(45deg);
+  border-radius: 3px;
+  background: var(--secondary);
+  border: 2px solid var(--bg);
+  cursor: grab;
+  z-index: 3;
+}
+.milestone-bar.critical { background: var(--critical); }
+.milestone-bar.selected { box-shadow: 0 0 0 3px var(--secondary-soft); }
+.milestone-label {
+  position: absolute;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* Right Inspector */
+.inspector {
+  border-left: 1px solid var(--border);
+  background: var(--surface-lowest);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.inspector-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.insp-head { display: flex; flex-direction: column; gap: 6px; }
+.insp-title { font-family: "DM Sans", sans-serif; font-size: 16px; font-weight: 700; color: var(--text); }
+.badges { display: flex; flex-wrap: wrap; gap: 5px; }
+.badge {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  text-transform: capitalize;
+}
+.badge.critical { color: var(--critical); background: var(--critical-soft); border-color: rgba(251, 113, 133, 0.35); }
+.badge.slack { color: var(--success); background: var(--success-soft); border-color: rgba(52, 211, 153, 0.35); }
+
+.section-card {
+  background: var(--surface-low);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.section-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+}
+.field { display: flex; flex-direction: column; gap: 4px; }
+.field label { font-size: 11.5px; color: var(--text-secondary); display: flex; justify-content: space-between; }
+.field input[type="text"],
+.field input[type="date"],
+.field select {
+  width: 100%;
+  height: 32px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--surface-lowest);
+  color: var(--text);
+  padding: 0 9px;
+  font-family: inherit;
+  font-size: 12.5px;
+}
+.field input[type="range"] { width: 100%; accent-color: var(--primary-solid); }
+.field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+.cpm-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.cpm-cell {
+  background: var(--surface-lowest);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 6px 8px;
+}
+.cpm-cell span { display: block; font-size: 10px; color: var(--text-muted); }
+.cpm-cell strong { display: block; font-size: 11.5px; color: var(--text); margin-top: 2px; }
+
+.dep-list { display: flex; flex-direction: column; gap: 5px; }
+.dep-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11.5px;
+  background: var(--surface-lowest);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 5px 8px;
+}
+.dep-type {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--secondary);
+  background: var(--secondary-soft);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+.dep-del {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 2px;
+  border-radius: 4px;
+}
+.dep-del:hover { color: var(--critical); background: var(--critical-soft); }
+.dep-add { display: grid; grid-template-columns: 1fr 56px auto; gap: 5px; }
+.dep-add select {
+  height: 30px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-lowest);
+  color: var(--text);
+  font-size: 11.5px;
+  padding: 0 4px;
+}
+
+.btn-danger {
+  color: var(--critical);
+  background: var(--critical-soft);
+  border-color: rgba(251, 113, 133, 0.35);
+  justify-content: center;
+}
+.btn-danger:hover:not(:disabled) { background: rgba(251, 113, 133, 0.25); color: var(--critical); }
+
+/* Modal */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.56);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  z-index: 60;
+  padding: 16px;
+}
+.modal-backdrop.open { display: flex; }
+.modal {
+  width: 100%;
+  max-width: 420px;
+  background: var(--surface-low);
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  padding: 18px;
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.modal h2 { font-family: "DM Sans", sans-serif; font-size: 16px; }
+.modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+
+.toast {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%) translateY(10px);
+  background: var(--text);
+  color: var(--bg);
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 8px 14px;
+  border-radius: 999px;
+  opacity: 0;
+  pointer-events: none;
+  box-shadow: var(--shadow);
+  transition: opacity 150ms ease, transform 150ms ease;
+  z-index: 80;
+}
+.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+@media (max-width: 1120px) {
+  .shell { grid-template-columns: 220px minmax(0, 1fr); }
+  .inspector { display: none; }
+  .hint { display: none; }
+}
+@media (max-width: 720px) {
+  .topbar { overflow-x: auto; }
+  .shell { grid-template-columns: 1fr; }
+  .tree-pane { display: none; }
+}
+`
+
+const indexHtml = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Zelyro Gantt — @zelyro/gantt v${pkg.version}</title>
+  <meta name="description" content="Interactive demo for @zelyro/gantt: framework-agnostic scheduling core, CPM critical path, working calendars, and virtualized layout." />
+  <meta name="theme-color" content="#13131b" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@500;600;700&family=Hanken+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">
+      <svg width="28" height="28" viewBox="0 0 32 32" fill="none" aria-hidden="true">${brandMarkInner}</svg>
+      <span>zelyro <span class="brand-sep">/</span> gantt</span>
+      <span class="ver mono">v${pkg.version}</span>
+    </a>
+
+    <div class="toolbar-group">
+      <div class="seg" role="group" aria-label="Zoom level">
+        <button type="button" data-zoom="day" class="active">Day</button>
+        <button type="button" data-zoom="week">Week</button>
+        <button type="button" data-zoom="month">Month</button>
+      </div>
+
+      <button class="btn btn-primary" id="btnAutoSchedule" type="button" title="Run forward/backward CPM auto-scheduling">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2.5 4.5 13H12l-1 8.5 8.5-10.5H12l1-8.5Z"/></svg>
+        Auto-Schedule
+      </button>
+
+      <button class="btn btn-toggle active" id="btnCritical" type="button" aria-pressed="true">Critical Path</button>
+      <button class="btn btn-toggle weekend active" id="btnWeekends" type="button" aria-pressed="true">Skip Weekends</button>
+
+      <button class="btn" id="btnAddTask" type="button">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+        Task
+      </button>
+
+      <button class="btn icon-btn" id="btnUndo" type="button" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+      </button>
+      <button class="btn icon-btn" id="btnRedo" type="button" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>
+      </button>
+
+      <button class="btn" id="btnExport" type="button" title="Export document JSON">Export</button>
+      <button class="btn" id="btnReset" type="button" title="Reset demo data">Reset</button>
+      <a class="btn icon-btn" href="https://github.com/zelyro/gantt" target="_blank" rel="noreferrer" aria-label="GitHub repository" title="GitHub">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></svg>
+      </a>
+      <button class="btn icon-btn" id="themeToggle" type="button" aria-label="Toggle theme"></button>
+    </div>
+  </header>
+
+  <div class="status-strip">
+    <div class="stats" id="statsBar"></div>
+    <div class="hint">Drag bar to move · Drag right edge to resize · <span class="mono">Ctrl+Z</span> undo</div>
+  </div>
+
+  <main class="shell">
+    <aside class="tree-pane">
+      <div class="pane-head">
+        <span>Task Hierarchy</span>
+        <span class="mono" id="treeCount">0</span>
+      </div>
+      <div class="tree-body" id="treeBody"></div>
+    </aside>
+
+    <section class="timeline-pane" aria-label="Gantt timeline">
+      <div class="timeline-header" id="timelineHeader">
+        <div class="timeline-header-inner" id="timelineHeaderInner"></div>
+      </div>
+      <div class="timeline-scroll" id="timelineScroll">
+        <div class="timeline-canvas" id="timelineCanvas"></div>
+      </div>
+    </section>
+
+    <aside class="inspector" aria-label="Task inspector">
+      <div class="pane-head">
+        <span>Inspector</span>
+        <span class="mono" id="inspRev">rev 0</span>
+      </div>
+      <div class="inspector-body" id="inspectorBody"></div>
+    </aside>
+  </main>
+
+  <div class="modal-backdrop" id="taskModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <form class="modal" id="taskForm">
+      <h2 id="modalTitle">Add Task</h2>
+      <div class="field">
+        <label for="newName">Name</label>
+        <input id="newName" type="text" required placeholder="e.g. Security audit" />
+      </div>
+      <div class="field-row">
+        <div class="field">
+          <label for="newKind">Kind</label>
+          <select id="newKind">
+            <option value="task">Task</option>
+            <option value="summary">Summary</option>
+            <option value="milestone">Milestone</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="newParent">Parent</label>
+          <select id="newParent"></select>
+        </div>
+      </div>
+      <div class="field-row">
+        <div class="field">
+          <label for="newStart">Start date</label>
+          <input id="newStart" type="date" required />
+        </div>
+        <div class="field">
+          <label for="newEnd">End date</label>
+          <input id="newEnd" type="date" required />
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button class="btn" id="btnCancelModal" type="button">Cancel</button>
+        <button class="btn btn-primary" type="submit">Create Task</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
+`
+
+const appJs = `import {
+  createGanttStore,
+  createTimelineScale,
+  createWorkingCalendar,
+  scheduleDocument,
+  layoutGantt,
+  datedTaskRange,
+  distanceInPixels,
+} from './gantt.mjs'
+
+const DAY = 86_400_000
+const ROW_H = 40
+const d = (iso) => Date.parse(iso + 'T00:00:00Z')
+const toIso = (epoch) => (Number.isFinite(epoch) ? new Date(epoch).toISOString().slice(0, 10) : '')
+const fmtShort = (epoch) =>
+  Number.isFinite(epoch)
+    ? new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(epoch))
+    : '—'
+const esc = (s) =>
+  String(s).replace(/[&<>'"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[ch]))
+
+const SUN_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2m-6.4-15.4 1.4 1.4m10 10 1.4 1.4M3 12h2m14 0h2M5.6 18.4 7 17m10-10 1.4-1.4"/></svg>'
+const MOON_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M20.4 14.3A8.5 8.5 0 0 1 9.7 3.6a8.5 8.5 0 1 0 10.7 10.7Z"/></svg>'
+const CHEV_DOWN = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>'
+const CHEV_RIGHT = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>'
+
+const createDemoDocument = () => ({
+  schemaVersion: 1,
+  project: { id: 'zelyro-v2', name: 'Zelyro Platform v2 Launch' },
+  tasks: [
+    { id: 'phase-1', kind: 'summary', name: '1. Discovery & Spec' },
+    { id: 'spec', kind: 'task', name: 'Architecture Spec', parentId: 'phase-1', start: d('2025-01-06'), end: d('2025-01-10'), progress: 1 },
+    { id: 'ux', kind: 'task', name: 'UI/UX Wireframes', parentId: 'phase-1', start: d('2025-01-08'), end: d('2025-01-14'), progress: 0.9 },
+    { id: 'signoff', kind: 'milestone', name: 'Spec Sign-off', parentId: 'phase-1', start: d('2025-01-14'), end: d('2025-01-14') },
+
+    { id: 'phase-2', kind: 'summary', name: '2. Core Engineering' },
+    { id: 'core-api', kind: 'task', name: 'Scheduling Engine', parentId: 'phase-2', start: d('2025-01-14'), end: d('2025-01-21'), progress: 0.65 },
+    { id: 'ui-grid', kind: 'task', name: 'Timeline Renderer', parentId: 'phase-2', start: d('2025-01-15'), end: d('2025-01-22'), progress: 0.4 },
+    { id: 'docs', kind: 'task', name: 'API Docs & Guides', parentId: 'phase-2', start: d('2025-01-15'), end: d('2025-01-17'), progress: 0.25 },
+    { id: 'qa', kind: 'task', name: 'Integration Tests', parentId: 'phase-2', start: d('2025-01-21'), end: d('2025-01-25'), progress: 0.1 },
+
+    { id: 'phase-3', kind: 'summary', name: '3. Launch & Rollout' },
+    { id: 'beta', kind: 'task', name: 'Beta Preview Deploy', parentId: 'phase-3', start: d('2025-01-25'), end: d('2025-01-29'), progress: 0 },
+    { id: 'launch', kind: 'milestone', name: 'Public Release', parentId: 'phase-3', start: d('2025-01-29'), end: d('2025-01-29') },
+  ],
+  dependencies: [
+    { id: 'dep-spec-ux', predecessorId: 'spec', successorId: 'ux', type: 'SS', lag: 2 * DAY },
+    { id: 'dep-ux-sign', predecessorId: 'ux', successorId: 'signoff', type: 'FS' },
+    { id: 'dep-sign-core', predecessorId: 'signoff', successorId: 'core-api', type: 'FS' },
+    { id: 'dep-core-ui', predecessorId: 'core-api', successorId: 'ui-grid', type: 'SS', lag: 1 * DAY },
+    { id: 'dep-core-qa', predecessorId: 'core-api', successorId: 'qa', type: 'FS' },
+    { id: 'dep-ui-qa', predecessorId: 'ui-grid', successorId: 'qa', type: 'FF' },
+    { id: 'dep-qa-beta', predecessorId: 'qa', successorId: 'beta', type: 'FS' },
+    { id: 'dep-docs-beta', predecessorId: 'docs', successorId: 'beta', type: 'FS' },
+    { id: 'dep-beta-launch', predecessorId: 'beta', successorId: 'launch', type: 'FS' },
+  ],
+})
+
+const $ = (id) => document.getElementById(id)
+const ZOOM_CONFIG = {
+  day: { unit: 'day', pixelsPerStep: 44 },
+  week: { unit: 'week', pixelsPerStep: 112 },
+  month: { unit: 'month', pixelsPerStep: 180 },
+}
+
+let store = createGanttStore(createDemoDocument())
+let zoom = 'day'
+let showCritical = true
+let skipWeekends = true
+let selectedTaskId = 'core-api'
+let expanded = new Set(['phase-1', 'phase-2', 'phase-3'])
+let undoDepth = 0
+let redoDepth = 0
+let dragPreviewState = null
+
+const calendar = () => (skipWeekends ? createWorkingCalendar({ workingDays: [1, 2, 3, 4, 5], timeZone: 'UTC' }) : undefined)
+const getScale = () => createTimelineScale({ ...ZOOM_CONFIG[zoom], timeZone: 'UTC', locale: 'en-US' })
+
+function showToast(msg) {
+  const el = $('toast')
+  el.textContent = msg
+  el.classList.add('show')
+  clearTimeout(showToast._t)
+  showToast._t = setTimeout(() => el.classList.remove('show'), 1800)
+}
+
+function applyTheme(next) {
+  document.documentElement.setAttribute('data-theme', next)
+  localStorage.setItem('zelyro-gantt-theme', next)
+  $('themeToggle').innerHTML = next === 'light' ? MOON_SVG : SUN_SVG
+}
+
+function syncUndoButtons() {
+  $('btnUndo').disabled = undoDepth === 0
+  $('btnRedo').disabled = redoDepth === 0
+}
+
+function commitCommand(command, toastMsg) {
+  const res = store.dispatch(command)
+  if (!res.accepted) {
+    showToast(res.diagnostics[0]?.message || 'Command rejected')
+    return false
+  }
+  undoDepth += 1
+  redoDepth = 0
+  syncUndoButtons()
+  if (toastMsg) showToast(toastMsg)
+  return true
+}
+
+function renderAll() {
+  const state = dragPreviewState ?? store.getSnapshot()
+  const doc = state.document
+  const scale = getScale()
+  const cal = calendar()
+  const analysis = scheduleDocument(doc, cal ? { calendar: cal } : {})
+  const rawRange = datedTaskRange(doc)
+  const padDays = zoom === 'day' ? 3 : zoom === 'week' ? 7 : 15
+  const range = { start: rawRange.start - padDays * DAY, end: rawRange.end + padDays * DAY }
+  const totalPx = Math.max(840, distanceInPixels(range.start, range.end, scale))
+
+  const layout = layoutGantt(doc, {
+    scale,
+    range,
+    rowHeight: ROW_H,
+    overscanRows: 50,
+    expanded,
+    viewport: { top: 0, left: 0, width: totalPx, height: Math.max(600, doc.tasks.length * ROW_H) },
+    criticalTaskIds: showCritical ? analysis.criticalPath : [],
+    criticalDependencyIds: showCritical ? analysis.criticalDependencyIds : [],
+  })
+
+  const taskById = new Map(doc.tasks.map((t) => [t.id, t]))
+  const barById = new Map(layout.bars.map((b) => [b.taskId, b]))
+
+  // Status strip
+  const totalDays = Math.max(0, Math.round((analysis.projectEnd - analysis.projectStart) / DAY))
+  $('statsBar').innerHTML =
+    '<span class="stat">Tasks: <strong>' + doc.tasks.length + '</strong></span>' +
+    '<span class="stat">Links: <strong>' + doc.dependencies.length + '</strong></span>' +
+    '<span class="stat">Critical: <strong class="crit-num">' + analysis.criticalPath.length + '</strong></span>' +
+    '<span class="stat">Span: <strong>' + totalDays + 'd</strong> (' + fmtShort(analysis.projectStart) + ' – ' + fmtShort(analysis.projectEnd) + ')</span>' +
+    '<span class="stat">Calendar: <strong>' + (skipWeekends ? 'Mon–Fri' : '7-day') + '</strong></span>'
+  $('treeCount').textContent = String(layout.rows.length)
+  $('inspRev').textContent = 'rev ' + state.revision
+
+  // Tree body
+  const treeHtml = layout.rows
+    .map((row) => {
+      const task = taskById.get(row.taskId)
+      const isSummary = task.kind === 'summary'
+      const isCrit = showCritical && analysis.metrics[task.id]?.isCritical
+      const bar = barById.get(task.id)
+      const durDays = task.kind === 'milestone' ? '0d' : Math.round(((task.end ?? analysis.metrics[task.id]?.earlyFinish ?? 0) - (task.start ?? analysis.metrics[task.id]?.earlyStart ?? 0)) / DAY) + 'd'
+      const padLeft = 10 + row.depth * 16
+      const toggle = isSummary
+        ? '<button class="chevron-btn" type="button" data-toggle="' + esc(task.id) + '" aria-label="Toggle ' + esc(task.name) + '">' + (expanded.has(task.id) ? CHEV_DOWN : CHEV_RIGHT) + '</button>'
+        : '<span class="chevron-spacer"></span>'
+      const dotClass = 'kind-dot ' + task.kind + (isCrit ? ' critical' : '')
+      const meta = task.kind === 'milestone' ? '◆' : durDays + ' · ' + Math.round((bar?.progress ?? task.progress ?? 0) * 100) + '%'
+      return (
+        '<div class="tree-row ' + (isSummary ? 'summary ' : '') + (selectedTaskId === task.id ? 'selected' : '') + '" data-select="' + esc(task.id) + '" style="padding-left:' + padLeft + 'px">' +
+          toggle +
+          '<span class="' + dotClass + '"></span>' +
+          '<span class="row-name" title="' + esc(task.name) + '">' + esc(task.name) + '</span>' +
+          '<span class="row-meta mono">' + meta + '</span>' +
+        '</div>'
+      )
+    })
+    .join('')
+  $('treeBody').innerHTML = treeHtml
+
+  // Timeline Header (2-tier non-overlapping header)
+  const headerInner = $('timelineHeaderInner')
+  headerInner.style.width = totalPx + 'px'
+  const fmtMonthYear = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+  const fmtWeekDay = new Intl.DateTimeFormat('en-US', { weekday: 'narrow', timeZone: 'UTC' })
+  const fmtShortMonth = new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' })
+
+  if (zoom === 'month') {
+    headerInner.innerHTML = layout.ticks
+      .map((tick) => {
+        const next = scale.add(tick.time, 1)
+        const w = distanceInPixels(tick.time, next, scale)
+        const left = Math.max(0, tick.x)
+        const adjW = tick.x < 0 ? w + tick.x : w
+        if (adjW <= 0) return ''
+        return '<div class="tick-label mono" style="left:' + left + 'px;width:' + adjW + 'px">' + esc(fmtShortMonth.format(new Date(tick.time))) + '</div>'
+      })
+      .join('')
+  } else {
+    // Group months for top tier
+    const monthSpans = []
+    let cursor = Date.UTC(new Date(range.start).getUTCFullYear(), new Date(range.start).getUTCMonth(), 1)
+    while (cursor < range.end) {
+      const nextMonth = Date.UTC(new Date(cursor).getUTCFullYear(), new Date(cursor).getUTCMonth() + 1, 1)
+      const segStart = Math.max(range.start, cursor)
+      const segEnd = Math.min(range.end, nextMonth)
+      const left = distanceInPixels(range.start, segStart, scale)
+      const width = distanceInPixels(segStart, segEnd, scale)
+      if (width > 0) monthSpans.push({ left, width, label: fmtMonthYear.format(new Date(cursor)) })
+      cursor = nextMonth
+    }
+    const topHtml = monthSpans
+      .map((m) => '<div class="tick-month" style="left:' + m.left + 'px;width:' + m.width + 'px">' + esc(m.label) + '</div>')
+      .join('')
+    const bottomHtml = layout.ticks
+      .map((tick) => {
+        const w = scale.pixelsPerStep
+        if (zoom === 'day') {
+          const dt = new Date(tick.time)
+          const dow = dt.getUTCDay()
+          const isWknd = skipWeekends && (dow === 0 || dow === 6)
+          return (
+            '<div class="tick-day mono' + (isWknd ? ' weekend' : '') + '" style="left:' + tick.x + 'px;width:' + w + 'px">' +
+              '<span class="wd">' + fmtWeekDay.format(dt) + '</span>' +
+              '<span class="dn">' + dt.getUTCDate() + '</span>' +
+            '</div>'
+          )
+        }
+        return '<div class="tick-label mono" style="left:' + tick.x + 'px;width:' + w + 'px">' + esc(tick.label) + '</div>'
+      })
+      .join('')
+    headerInner.innerHTML =
+      '<div class="header-tier-top">' + topHtml + '</div>' +
+      '<div class="header-tier-bottom">' + bottomHtml + '</div>'
+  }
+
+  // Timeline Canvas
+  const canvas = $('timelineCanvas')
+  canvas.style.width = totalPx + 'px'
+  canvas.style.height = Math.max(layout.totalHeight + 80, 420) + 'px'
+
+  let bgHtml = ''
+  if (skipWeekends && zoom === 'day') {
+    for (let t = scale.startOf(range.start); t <= range.end; t = scale.add(t, 1)) {
+      const dow = new Date(t).getUTCDay()
+      if (dow === 0 || dow === 6) {
+        const x = distanceInPixels(range.start, t, scale)
+        bgHtml += '<div class="weekend-band" style="left:' + x + 'px;width:' + scale.pixelsPerStep + 'px"></div>'
+      }
+    }
+  }
+  for (const tick of layout.ticks) {
+    bgHtml += '<div class="grid-line-v" style="left:' + tick.x + 'px"></div>'
+  }
+  for (const row of layout.rows) {
+    bgHtml += '<div class="row-band' + (selectedTaskId === row.taskId ? ' selected' : '') + '" style="top:' + row.top + 'px"></div>'
+  }
+
+  // Dependency SVG overlay
+  const depPathsHtml = layout.dependencyPaths
+    .map((p) => {
+      const cls = 'dep-path' + (p.isCritical ? ' critical' : '')
+      const marker = p.isCritical ? 'url(#arrow-crit)' : 'url(#arrow-norm)'
+      return '<path class="' + cls + '" d="' + p.d + '" marker-end="' + marker + '" />'
+    })
+    .join('')
+  const svgHtml =
+    '<svg class="dep-svg" width="' + totalPx + '" height="' + layout.totalHeight + '" viewBox="0 0 ' + totalPx + ' ' + Math.max(1, layout.totalHeight) + '">' +
+    '<defs>' +
+      '<marker id="arrow-norm" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1L7 4L0 7Z" fill="var(--text-muted)"/></marker>' +
+      '<marker id="arrow-crit" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1L7 4L0 7Z" fill="var(--critical)"/></marker>' +
+    '</defs>' +
+    depPathsHtml +
+    '</svg>'
+
+  // Bars
+  const barsHtml = layout.bars
+    .map((bar) => {
+      const task = taskById.get(bar.taskId)
+      const isCrit = Boolean(bar.isCritical)
+      const isSel = selectedTaskId === bar.taskId
+      if (bar.kind === 'milestone') {
+        return (
+          '<div class="milestone-bar' + (isCrit ? ' critical' : '') + (isSel ? ' selected' : '') + '" data-bar="' + esc(bar.taskId) + '" data-mode="move" style="left:' + bar.x + 'px;top:' + (bar.y + 4) + 'px" title="' + esc(task.name) + ' (' + fmtShort(task.start) + ')"></div>' +
+          '<span class="milestone-label" style="left:' + (bar.x + 14) + 'px;top:' + (bar.y + 4) + 'px">' + esc(task.name) + '</span>'
+        )
+      }
+      const cls = 'bar ' + bar.kind + (isCrit ? ' critical' : '') + (isSel ? ' selected' : '')
+      const pct = Math.round((bar.progress ?? 0) * 100)
+      const labelHtml =
+        zoom === 'month' && bar.width < 60
+          ? ''
+          : '<span class="' + (bar.width < 120 ? 'bar-label outside' : 'bar-label') + '">' + esc(task.name) + '</span>'
+      const handle = bar.kind === 'task' ? '<div class="resize-handle" data-bar="' + esc(bar.taskId) + '" data-mode="resize" title="Drag to resize"></div>' : ''
+      return (
+        '<div class="' + cls + '" data-bar="' + esc(bar.taskId) + '" data-mode="move" style="left:' + bar.x + 'px;top:' + bar.y + 'px;width:' + Math.max(8, bar.width) + 'px;height:' + bar.height + 'px" title="' + esc(task.name) + ' · ' + pct + '%">' +
+          '<div class="bar-progress" style="width:' + pct + '%"></div>' +
+          labelHtml +
+          handle +
+        '</div>'
+      )
+    })
+    .join('')
+
+  canvas.innerHTML = bgHtml + svgHtml + barsHtml
+
+  // Bind tree clicks
+  $('treeBody').querySelectorAll('[data-toggle]').forEach((btn) => {
+    btn.onclick = (e) => {
+      e.stopPropagation()
+      const id = btn.dataset.toggle
+      if (expanded.has(id)) expanded.delete(id)
+      else expanded.add(id)
+      renderAll()
+    }
+  })
+  $('treeBody').querySelectorAll('[data-select]').forEach((row) => {
+    row.onclick = () => {
+      selectedTaskId = row.dataset.select
+      renderAll()
+    }
+  })
+
+  // Bind drag & resize on bars
+  canvas.querySelectorAll('[data-bar]').forEach((el) => {
+    el.addEventListener('pointerdown', (e) => {
+      const taskId = el.dataset.bar
+      const mode = el.dataset.mode
+      const task = taskById.get(taskId)
+      selectedTaskId = taskId
+      if (!task || task.kind === 'summary') {
+        renderAll()
+        return
+      }
+      e.preventDefault()
+      e.stopPropagation()
+      const startX = e.clientX
+      const origStart = task.start
+      const origEnd = task.end
+      const pxPerDay = scale.unit === 'day' ? scale.pixelsPerStep : scale.unit === 'week' ? scale.pixelsPerStep / 7 : scale.pixelsPerStep / 30
+      let latestPatch = null
+
+      const onMove = (ev) => {
+        const dx = ev.clientX - startX
+        const deltaDays = Math.round(dx / Math.max(1, pxPerDay))
+        if (deltaDays === 0) {
+          dragPreviewState = null
+          latestPatch = null
+          renderAll()
+          return
+        }
+        const deltaMs = deltaDays * DAY
+        if (mode === 'resize') {
+          const nextEnd = Math.max(origStart + DAY, origEnd + deltaMs)
+          latestPatch = { end: nextEnd }
+        } else {
+          latestPatch = { start: origStart + deltaMs, end: origEnd + deltaMs }
+        }
+        const prev = store.preview({ type: 'task.update', taskId, patch: latestPatch })
+        if (prev.accepted) {
+          dragPreviewState = prev.state
+          renderAll()
+        }
+      }
+
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove)
+        window.removeEventListener('pointerup', onUp)
+        dragPreviewState = null
+        if (latestPatch) {
+          commitCommand({ type: 'task.update', taskId, patch: latestPatch }, mode === 'resize' ? 'Resized ' + task.name : 'Moved ' + task.name)
+        }
+        renderAll()
+      }
+
+      window.addEventListener('pointermove', onMove)
+      window.addEventListener('pointerup', onUp)
+    })
+  })
+
+  renderInspector(doc, analysis)
+}
+
+function renderInspector(doc, analysis) {
+  const host = $('inspectorBody')
+  const task = doc.tasks.find((t) => t.id === selectedTaskId) ?? doc.tasks[0]
+  if (!task) {
+    host.innerHTML = '<div style="color:var(--text-muted);font-size:13px">Select a task to inspect details and CPM metrics.</div>'
+    return
+  }
+  selectedTaskId = task.id
+  const m = analysis.metrics[task.id]
+  const slackDays = m ? Math.round(m.totalFloat / DAY) : 0
+  const freeDays = m ? Math.round(m.freeFloat / DAY) : 0
+  const relatedDeps = doc.dependencies.filter((d) => d.predecessorId === task.id || d.successorId === task.id)
+  const otherTasks = doc.tasks.filter((t) => t.id !== task.id)
+
+  const depsHtml = relatedDeps.length
+    ? relatedDeps
+        .map((dep) => {
+          const isOut = dep.predecessorId === task.id
+          const peerId = isOut ? dep.successorId : dep.predecessorId
+          const peer = doc.tasks.find((t) => t.id === peerId)
+          const arrow = isOut ? '→ ' : '← '
+          return (
+            '<div class="dep-item">' +
+              '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + arrow + esc(peer?.name ?? peerId) + '</span>' +
+              '<span style="display:flex;align-items:center;gap:4px">' +
+                '<span class="dep-type mono">' + dep.type + (dep.lag ? '+' + Math.round(dep.lag / DAY) + 'd' : '') + '</span>' +
+                '<button class="dep-del" type="button" data-del-dep="' + esc(dep.id) + '" aria-label="Delete dependency">✕</button>' +
+              '</span>' +
+            '</div>'
+          )
+        })
+        .join('')
+    : '<div style="font-size:11.5px;color:var(--text-muted)">No dependencies</div>'
+
+  host.innerHTML =
+    '<div class="insp-head">' +
+      '<div class="insp-title">' + esc(task.name) + '</div>' +
+      '<div class="badges">' +
+        '<span class="badge">' + esc(task.kind) + '</span>' +
+        (m?.isCritical ? '<span class="badge critical">Critical Path</span>' : '<span class="badge slack">Slack ' + slackDays + 'd</span>') +
+      '</div>' +
+    '</div>' +
+
+    '<div class="section-card">' +
+      '<div class="section-label">Properties</div>' +
+      '<div class="field"><label for="inspName">Name</label><input id="inspName" type="text" value="' + esc(task.name) + '" /></div>' +
+      (task.kind !== 'summary'
+        ? '<div class="field-row">' +
+            '<div class="field"><label for="inspStart">Start</label><input id="inspStart" type="date" value="' + toIso(task.start) + '" /></div>' +
+            '<div class="field"><label for="inspEnd">End</label><input id="inspEnd" type="date" value="' + toIso(task.end) + '"' + (task.kind === 'milestone' ? ' disabled' : '') + ' /></div>' +
+          '</div>' +
+          (task.kind === 'task'
+            ? '<div class="field"><label for="inspProgress"><span>Progress</span><span class="mono" id="inspPctVal">' + Math.round((task.progress ?? 0) * 100) + '%</span></label><input id="inspProgress" type="range" min="0" max="100" step="5" value="' + Math.round((task.progress ?? 0) * 100) + '" /></div>'
+            : '')
+        : '<div style="font-size:11.5px;color:var(--text-muted)">Summary dates and progress roll up from child tasks.</div>') +
+    '</div>' +
+
+    (m
+      ? '<div class="section-card">' +
+          '<div class="section-label">CPM Schedule Metrics</div>' +
+          '<div class="cpm-grid">' +
+            '<div class="cpm-cell"><span>Early Start</span><strong class="mono">' + fmtShort(m.earlyStart) + '</strong></div>' +
+            '<div class="cpm-cell"><span>Early Finish</span><strong class="mono">' + fmtShort(m.earlyFinish) + '</strong></div>' +
+            '<div class="cpm-cell"><span>Late Start</span><strong class="mono">' + fmtShort(m.lateStart) + '</strong></div>' +
+            '<div class="cpm-cell"><span>Late Finish</span><strong class="mono">' + fmtShort(m.lateFinish) + '</strong></div>' +
+            '<div class="cpm-cell"><span>Total Float</span><strong class="mono">' + slackDays + 'd</strong></div>' +
+            '<div class="cpm-cell"><span>Free Float</span><strong class="mono">' + freeDays + 'd</strong></div>' +
+          '</div>' +
+        '</div>'
+      : '') +
+
+    '<div class="section-card">' +
+      '<div class="section-label">Dependencies</div>' +
+      '<div class="dep-list">' + depsHtml + '</div>' +
+      (otherTasks.length
+        ? '<div class="dep-add">' +
+            '<select id="depPred">' + otherTasks.map((t) => '<option value="' + esc(t.id) + '">' + esc(t.name) + '</option>').join('') + '</select>' +
+            '<select id="depType"><option value="FS">FS</option><option value="SS">SS</option><option value="FF">FF</option><option value="SF">SF</option></select>' +
+            '<button class="btn" id="btnAddDep" type="button">Add</button>' +
+          '</div>'
+        : '') +
+    '</div>' +
+
+    '<button class="btn btn-danger" id="btnDeleteTask" type="button">' + (task.kind === 'summary' ? 'Delete Phase & Children' : 'Delete Task') + '</button>'
+
+  $('inspName').onchange = (e) => {
+    commitCommand({ type: 'task.update', taskId: task.id, patch: { name: e.target.value.trim() || task.name } }, 'Renamed task')
+    renderAll()
+  }
+  const startEl = $('inspStart')
+  const endEl = $('inspEnd')
+  if (startEl) {
+    startEl.onchange = () => {
+      const s = d(startEl.value)
+      if (!Number.isFinite(s)) return
+      const patch = task.kind === 'milestone' ? { start: s, end: s } : { start: s, end: Math.max(s, task.end ?? s) }
+      commitCommand({ type: 'task.update', taskId: task.id, patch }, 'Updated start date')
+      renderAll()
+    }
+  }
+  if (endEl && task.kind !== 'milestone') {
+    endEl.onchange = () => {
+      const eVal = d(endEl.value)
+      if (!Number.isFinite(eVal)) return
+      commitCommand({ type: 'task.update', taskId: task.id, patch: { end: eVal } }, 'Updated end date')
+      renderAll()
+    }
+  }
+  const progEl = $('inspProgress')
+  if (progEl) {
+    progEl.oninput = () => { $('inspPctVal').textContent = progEl.value + '%' }
+    progEl.onchange = () => {
+      commitCommand({ type: 'task.update', taskId: task.id, patch: { progress: Number(progEl.value) / 100 } }, 'Updated progress')
+      renderAll()
+    }
+  }
+  host.querySelectorAll('[data-del-dep]').forEach((btn) => {
+    btn.onclick = () => {
+      commitCommand({ type: 'dependency.delete', dependencyId: btn.dataset.delDep }, 'Removed dependency')
+      renderAll()
+    }
+  })
+  const addDepBtn = $('btnAddDep')
+  if (addDepBtn) {
+    addDepBtn.onclick = () => {
+      const predId = $('depPred').value
+      const type = $('depType').value
+      const id = 'dep-' + predId + '-' + task.id + '-' + Date.now().toString(36)
+      commitCommand({ type: 'dependency.create', dependency: { id, predecessorId: predId, successorId: task.id, type } }, 'Added ' + type + ' dependency')
+      renderAll()
+    }
+  }
+  $('btnDeleteTask').onclick = () => {
+    commitCommand({ type: 'task.delete', taskId: task.id, cascade: task.kind === 'summary' }, 'Deleted ' + task.name)
+    selectedTaskId = store.getSnapshot().document.tasks[0]?.id ?? null
+    renderAll()
+  }
+}
+
+// Synchronized scrolling
+$('timelineScroll').addEventListener('scroll', () => {
+  $('timelineHeader').scrollLeft = $('timelineScroll').scrollLeft
+  $('treeBody').scrollTop = $('timelineScroll').scrollTop
+})
+$('treeBody').addEventListener('scroll', () => {
+  $('timelineScroll').scrollTop = $('treeBody').scrollTop
+})
+
+// Toolbar actions
+document.querySelectorAll('[data-zoom]').forEach((btn) => {
+  btn.onclick = () => {
+    zoom = btn.dataset.zoom
+    document.querySelectorAll('[data-zoom]').forEach((b) => b.classList.toggle('active', b === btn))
+    renderAll()
+  }
+})
+
+$('btnCritical').onclick = () => {
+  showCritical = !showCritical
+  $('btnCritical').classList.toggle('active', showCritical)
+  $('btnCritical').setAttribute('aria-pressed', String(showCritical))
+  renderAll()
+}
+
+$('btnWeekends').onclick = () => {
+  skipWeekends = !skipWeekends
+  $('btnWeekends').classList.toggle('active', skipWeekends)
+  $('btnWeekends').setAttribute('aria-pressed', String(skipWeekends))
+  renderAll()
+}
+
+$('btnAutoSchedule').onclick = () => {
+  const doc = store.getSnapshot().document
+  const cal = calendar()
+  const res = scheduleDocument(doc, cal ? { calendar: cal } : {})
+  if (res.diagnostics.length) {
+    showToast(res.diagnostics[0].message)
+    return
+  }
+  if (!res.changes.length) {
+    showToast('Schedule already satisfies all constraints')
+    return
+  }
+  const cmds = res.changes.map((c) => ({
+    type: 'task.update',
+    taskId: c.taskId,
+    patch: { start: c.toStart, end: c.toEnd },
+  }))
+  commitCommand({ type: 'batch', commands: cmds }, 'Scheduled ' + res.changes.length + ' task(s) (1 undo step)')
+  renderAll()
+}
+
+$('btnUndo').onclick = () => {
+  if (store.undo()) {
+    undoDepth = Math.max(0, undoDepth - 1)
+    redoDepth += 1
+    syncUndoButtons()
+    showToast('Undid last action')
+    renderAll()
+  }
+}
+
+$('btnRedo').onclick = () => {
+  if (store.redo()) {
+    redoDepth = Math.max(0, redoDepth - 1)
+    undoDepth += 1
+    syncUndoButtons()
+    showToast('Redid action')
+    renderAll()
+  }
+}
+
+$('btnExport').onclick = () => {
+  const json = JSON.stringify(store.getSnapshot().document, null, 2)
+  const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = 'zelyro-gantt-document.json'
+  a.click()
+  URL.revokeObjectURL(url)
+  showToast('Exported JSON')
+}
+
+$('btnReset').onclick = () => {
+  store = createGanttStore(createDemoDocument())
+  expanded = new Set(['phase-1', 'phase-2', 'phase-3'])
+  selectedTaskId = 'core-api'
+  undoDepth = 0
+  redoDepth = 0
+  syncUndoButtons()
+  showToast('Demo reset')
+  renderAll()
+}
+
+$('themeToggle').onclick = () => {
+  const current = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark'
+  applyTheme(current === 'light' ? 'dark' : 'light')
+}
+
+// Add Task modal
+const modal = $('taskModal')
+$('btnAddTask').onclick = () => {
+  const summaries = store.getSnapshot().document.tasks.filter((t) => t.kind === 'summary')
+  $('newParent').innerHTML = '<option value="">(Root)</option>' + summaries.map((s) => '<option value="' + esc(s.id) + '">' + esc(s.name) + '</option>').join('')
+  $('newName').value = ''
+  $('newKind').value = 'task'
+  $('newStart').value = '2025-01-20'
+  $('newEnd').value = '2025-01-24'
+  modal.classList.add('open')
+  $('newName').focus()
+}
+$('btnCancelModal').onclick = () => modal.classList.remove('open')
+modal.addEventListener('click', (e) => { if (e.target === modal) modal.classList.remove('open') })
+$('newKind').onchange = () => {
+  $('newEnd').disabled = $('newKind').value === 'milestone'
+  if ($('newKind').value === 'milestone') $('newEnd').value = $('newStart').value
+}
+$('taskForm').onsubmit = (e) => {
+  e.preventDefault()
+  const name = $('newName').value.trim()
+  const kind = $('newKind').value
+  const parentId = $('newParent').value || undefined
+  const id = 'task-' + Date.now().toString(36)
+  const task = { id, kind, name, ...(parentId ? { parentId } : {}) }
+  if (kind !== 'summary') {
+    task.start = d($('newStart').value)
+    task.end = kind === 'milestone' ? task.start : d($('newEnd').value)
+    task.progress = 0
+  }
+  if (commitCommand({ type: 'task.create', task }, 'Created ' + name)) {
+    if (kind === 'summary') expanded.add(id)
+    selectedTaskId = id
+    modal.classList.remove('open')
+    renderAll()
+  }
+}
+
+// Keyboard shortcuts
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') modal.classList.remove('open')
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !['INPUT', 'SELECT'].includes(document.activeElement.tagName)) {
+    e.preventDefault()
+    if (e.shiftKey) $('btnRedo').click()
+    else $('btnUndo').click()
+  }
+})
+
+// Boot
+applyTheme(localStorage.getItem('zelyro-gantt-theme') || 'dark')
+syncUndoButtons()
+renderAll()
+`
+
+const headers = `/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: SAMEORIGIN
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+
+/*.svg
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/*.css
+  Cache-Control: public, max-age=3600, must-revalidate
+
+/*.js
+  Cache-Control: public, max-age=3600, must-revalidate
+
+/*.mjs
+  Cache-Control: public, max-age=3600, must-revalidate
+`
+
+const redirects = `/*  /index.html  200\n`
+
+await fs.mkdir(demoDir, { recursive: true })
+const builtCore = await fs.readFile(distMjs, 'utf8')
+await Promise.all([
+  fs.writeFile(path.resolve(demoDir, 'gantt.mjs'), builtCore, 'utf8'),
+  fs.writeFile(path.resolve(demoDir, 'index.html'), indexHtml, 'utf8'),
+  fs.writeFile(path.resolve(demoDir, 'styles.css'), stylesCss, 'utf8'),
+  fs.writeFile(path.resolve(demoDir, 'app.js'), appJs, 'utf8'),
+  fs.writeFile(path.resolve(demoDir, 'favicon.svg'), faviconSvg, 'utf8'),
+  fs.writeFile(path.resolve(demoDir, 'logo.svg'), logoSvg, 'utf8'),
+  fs.writeFile(path.resolve(demoDir, '_headers'), headers, 'utf8'),
+  fs.writeFile(path.resolve(demoDir, '_redirects'), redirects, 'utf8'),
+])
+console.log(`Built @zelyro/gantt demo to ${demoDir}`)

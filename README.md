@@ -2,7 +2,15 @@
 
 Framework-agnostic Gantt scheduling core for modern web applications.
 
-> Foundation + timeline core: includes the validated document model, command store, timezone-aware timeline scale, and virtualized layout. Rendering and React bindings are planned follow-up phases.
+- **Zero runtime dependencies** — pure ESM, CJS, and TypeScript declarations.
+- **Document & command store** — versioned document validation, atomic `batch` transactions, immutable snapshots, subscriptions, `preview`, `undo`, and `redo`.
+- **Timezone-aware timeline scale** — `day`, `week`, and `month` scales with calendar-accurate `startOf`, `add`, `snap`, `format`, `distanceInPixels`, `timeAtPixels`, and `generateTimelineTicks`.
+- **Virtualized layout & dependency routing** — row virtualization with overscan, summary rollup bars, milestone positioning, and orthogonal SVG paths for `FS`, `SS`, `FF`, and `SF`.
+- **Auto-scheduling & Critical Path (CPM)** — working-day calendars (weekends & holidays), forward/backward passes, total/free float, critical path & tight-edge detection.
+
+- **Live Demo:** https://zelyro-gantt.pages.dev
+- **Repository:** https://github.com/zelyro/gantt
+- **Specs:** [`SPEC.md`](./SPEC.md)
 
 ## Install
 
@@ -10,55 +18,66 @@ Framework-agnostic Gantt scheduling core for modern web applications.
 npm install @zelyro/gantt
 ```
 
-## Current API
+## Quick Start
 
 ```js
 import {
   createGanttStore,
-  validateDocument,
+  createTimelineScale,
+  createWorkingCalendar,
+  scheduleDocument,
+  layoutGantt,
 } from '@zelyro/gantt'
 
 const store = createGanttStore({
   schemaVersion: 1,
   project: { id: 'website', name: 'Website launch' },
   tasks: [
-    {
-      id: 'design',
-      kind: 'task',
-      name: 'Design',
-      start: Date.parse('2025-01-06T00:00:00Z'),
-      end: Date.parse('2025-01-10T00:00:00Z'),
-      progress: 0.4,
-    },
-    {
-      id: 'build',
-      kind: 'task',
-      name: 'Build',
-      start: Date.parse('2025-01-13T00:00:00Z'),
-      end: Date.parse('2025-01-24T00:00:00Z'),
-      progress: 0,
-    },
+    { id: 'design', kind: 'task', name: 'Design', start: Date.parse('2025-01-06T00:00:00Z'), end: Date.parse('2025-01-10T00:00:00Z'), progress: 0.4 },
+    { id: 'build', kind: 'task', name: 'Build', start: Date.parse('2025-01-08T00:00:00Z'), end: Date.parse('2025-01-15T00:00:00Z'), progress: 0 },
   ],
   dependencies: [
     { id: 'design-build', predecessorId: 'design', successorId: 'build', type: 'FS' },
   ],
 })
 
-const result = store.dispatch({
-  type: 'task.update',
-  taskId: 'build',
-  patch: { progress: 0.25 },
+const calendar = createWorkingCalendar({ workingDays: [1, 2, 3, 4, 5], timeZone: 'UTC' })
+const scheduled = scheduleDocument(store.getSnapshot().document, { calendar })
+
+store.dispatch({
+  type: 'batch',
+  commands: scheduled.changes.map((c) => ({
+    type: 'task.update',
+    taskId: c.taskId,
+    patch: { start: c.toStart, end: c.toEnd },
+  })),
 })
 
-if (!result.accepted) console.error(result.diagnostics)
+const layout = layoutGantt(store.getSnapshot().document, {
+  scale: createTimelineScale({ unit: 'day', pixelsPerStep: 42 }),
+  criticalTaskIds: scheduled.criticalPath,
+  criticalDependencyIds: scheduled.criticalDependencyIds,
+})
 ```
 
 ## Scripts
 
 ```bash
-npm run validate
-npm test
-npm run check
+npm run validate    # Check package contract, specs, workflows, and TypeScript declarations
+npm test            # Build dist/ and run node:test suite
+npm run check       # Run validate + test
+npm run build:demo  # Build dist/ and static demo/ bundle
 ```
 
-See [`SPEC.md`](./SPEC.md), [`specs/012-gantt-foundation.md`](./specs/012-gantt-foundation.md), and [`specs/013-timeline-layout.md`](./specs/013-timeline-layout.md) for the current contract.
+## Specifications
+
+| Spec | Title | Status |
+| :--- | :--- | :--- |
+| [012](./specs/012-gantt-foundation.md) | Gantt Foundation | `Accepted` |
+| [013](./specs/013-timeline-layout.md) | Timeline Scale & Layout | `Accepted` |
+| [014](./specs/014-scheduling-critical-path.md) | Auto-Scheduling, Working Calendar & Critical Path | `Accepted` |
+| [015](./specs/015-live-demo.md) | Interactive Live Demo | `Accepted` |
+
+## License
+
+MIT © [Zelyro](https://github.com/zelyro)

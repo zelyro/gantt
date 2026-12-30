@@ -1,5 +1,5 @@
 export type TaskKind = 'task' | 'summary' | 'milestone'
-export type DependencyType = 'FS'
+export type DependencyType = 'FS' | 'SS' | 'FF' | 'SF'
 export type TimelineUnit = 'day' | 'week' | 'month'
 
 export interface GanttProject {
@@ -52,6 +52,7 @@ export type GanttCommand =
   | { type: 'task.delete'; taskId: string; cascade?: boolean }
   | { type: 'dependency.create'; dependency: GanttDependency }
   | { type: 'dependency.delete'; dependencyId: string }
+  | { type: 'batch'; commands: GanttCommand[] }
 
 export interface DispatchResult {
   accepted: boolean
@@ -126,6 +127,8 @@ export interface GanttLayoutOptions {
   overscanRows?: number
   viewport?: GanttViewport
   expanded?: Set<string>
+  criticalTaskIds?: Set<string> | string[]
+  criticalDependencyIds?: Set<string> | string[]
 }
 
 export interface GanttRowLayout {
@@ -145,6 +148,7 @@ export interface GanttBarLayout {
   kind: TaskKind
   progress: number
   rolledUp?: boolean
+  isCritical?: boolean
 }
 
 export interface DependencyPoint {
@@ -159,6 +163,62 @@ export interface GanttDependencyPath {
   type: DependencyType
   points: DependencyPoint[]
   d: string
+  isCritical?: boolean
+}
+
+export interface WorkingCalendarOptions {
+  workingDays?: number[]
+  holidays?: Array<string | number>
+  timeZone?: string
+}
+
+export interface WorkingCalendar {
+  timeZone: string
+  workingDays: number[]
+  holidays: string[]
+  isWorkingDay(epoch: number): boolean
+  nextWorkingDay(epoch: number): number
+  previousWorkingDay(epoch: number): number
+  addWorkingDays(epoch: number, days: number): number
+  diffWorkingDays(start: number, end: number): number
+}
+
+export interface ScheduleOptions {
+  calendar?: WorkingCalendar
+  projectStart?: number
+  constraintEnd?: number
+  defaultDurationMs?: number
+  floatTolerance?: number
+}
+
+export interface ScheduleChange {
+  taskId: string
+  fromStart?: number
+  fromEnd?: number
+  toStart: number
+  toEnd: number
+}
+
+export interface TaskScheduleMetrics {
+  earlyStart: number
+  earlyFinish: number
+  lateStart: number
+  lateFinish: number
+  totalFloat: number
+  freeFloat: number
+  duration: number
+  isCritical: boolean
+}
+
+export interface ScheduleResult {
+  document: GanttDocument
+  changes: ScheduleChange[]
+  criticalPath: string[]
+  criticalDependencyIds: string[]
+  metrics: Record<string, TaskScheduleMetrics>
+  projectStart: number
+  projectEnd: number
+  diagnostics: Diagnostic[]
 }
 
 export interface GanttLayout {
@@ -189,3 +249,6 @@ export function generateTimelineTicks(
 export function flattenVisibleTasks(tasks: GanttTask[], expanded?: Set<string>): VisibleTaskRow[]
 export function datedTaskRange(document: GanttDocument): TimeRange
 export function layoutGantt(document: GanttDocument, options?: GanttLayoutOptions): GanttLayout
+
+export function createWorkingCalendar(options?: WorkingCalendarOptions): WorkingCalendar
+export function scheduleDocument(document: GanttDocument, options?: ScheduleOptions): ScheduleResult

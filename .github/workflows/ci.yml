@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Validate, Build & Test (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['20', '24']
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js ${{ matrix.node }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Run validate, build, and tests
+        run: npm run check
+
+      - name: Build demo bundle
+        run: npm run build:demo
+
+      - name: Syntax-check built outputs
+        run: |
+          node --check dist/index.mjs
+          node --check dist/index.cjs
+          node --check demo/gantt.mjs
+          node --check demo/app.js

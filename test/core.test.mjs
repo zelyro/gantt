@@ -151,6 +151,54 @@ test('supports undo and redo', () => {
   assert.equal(store.getSnapshot().document.tasks.find((task) => task.id === 'design').progress, 0.75)
 })
 
+test('batch command applies multiple edits as one undoable atomic transaction', () => {
+  const store = createGanttStore(baseDocument())
+  let notifications = 0
+  store.subscribe(() => { notifications += 1 })
+
+  // Failing batch rejects atomically without notifying
+  const bad = store.dispatch({
+    type: 'batch',
+    commands: [
+      { type: 'task.update', taskId: 'design', patch: { progress: 0.9 } },
+      { type: 'task.update', taskId: 'missing', patch: { progress: 0.2 } },
+    ],
+  })
+  assert.equal(bad.accepted, false)
+  assert.equal(store.getSnapshot().document.tasks.find((t) => t.id === 'design').progress, 0.5)
+  assert.equal(notifications, 0)
+
+  // Valid batch creates exactly one undo frame
+  const ok = store.dispatch({
+    type: 'batch',
+    commands: [
+      { type: 'task.update', taskId: 'design', patch: { progress: 0.8 } },
+      { type: 'task.create', task: { id: 'qa', kind: 'task', name: 'QA', start: 20, end: 25 } },
+      { type: 'dependency.create', dependency: { id: 'launch-qa', predecessorId: 'milestone', successorId: 'qa', type: 'SS' } },
+    ],
+  })
+  assert.equal(ok.accepted, true)
+  assert.equal(notifications, 1)
+  assert.equal(store.getSnapshot().document.tasks.length, 4)
+  assert.equal(store.undo(), true)
+  assert.equal(store.getSnapshot().document.tasks.length, 3)
+  assert.equal(store.getSnapshot().document.tasks.find((t) => t.id === 'design').progress, 0.5)
+})
+
+test('accepts FS, SS, FF, and SF dependency types', () => {
+  const doc = baseDocument()
+  doc.tasks.push(
+    { id: 'qa', kind: 'task', name: 'QA', start: 12, end: 22 },
+    { id: 'docs', kind: 'task', name: 'Docs', start: 10, end: 20 },
+  )
+  doc.dependencies.push(
+    { id: 'd-ss', predecessorId: 'design', successorId: 'qa', type: 'SS' },
+    { id: 'd-ff', predecessorId: 'design', successorId: 'docs', type: 'FF' },
+    { id: 'd-sf', predecessorId: 'docs', successorId: 'milestone', type: 'SF' },
+  )
+  assert.deepEqual(validateDocument(doc), [])
+})
+
 test('exports the exact same public API from ESM and CommonJS', async () => {
   const esm = await import('../dist/index.mjs')
   const cjs = await import('../dist/index.cjs')
@@ -166,6 +214,8 @@ test('exports the exact same public API from ESM and CommonJS', async () => {
     'flattenVisibleTasks',
     'datedTaskRange',
     'layoutGantt',
+    'createWorkingCalendar',
+    'scheduleDocument',
   ]
   for (const name of expected) {
     assert.equal(typeof esm[name], 'function', `ESM missing ${name}`)

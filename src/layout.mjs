@@ -115,14 +115,47 @@ function buildBar(task, schedule, rowTop, rowHeight, rangeStart, scale) {
   return bar
 }
 
-function routeFinishToStart(fromBar, toBar, stub = 12, rowHeight = 36) {
-  const startX = fromBar.x + fromBar.width
+function routeDependency(fromBar, toBar, type = 'FS', stub = 12, rowHeight = 36) {
+  const fromStart = type === 'SS' || type === 'SF'
+  const toFinish = type === 'FF' || type === 'SF'
+  const startX = fromStart ? fromBar.x : fromBar.x + fromBar.width
   const startY = fromBar.y + fromBar.height / 2
-  const endX = toBar.x
+  const endX = toFinish ? toBar.x + toBar.width : toBar.x
   const endY = toBar.y + toBar.height / 2
 
   let points
-  if (endX >= startX + stub * 2) {
+  if (type === 'SS') {
+    const railX = Math.min(startX, endX) - stub
+    points = [
+      { x: startX, y: startY },
+      { x: railX, y: startY },
+      { x: railX, y: endY },
+      { x: endX, y: endY },
+    ]
+  } else if (type === 'FF') {
+    const railX = Math.max(startX, endX) + stub
+    points = [
+      { x: startX, y: startY },
+      { x: railX, y: startY },
+      { x: railX, y: endY },
+      { x: endX, y: endY },
+    ]
+  } else if (type === 'SF') {
+    const exitX = startX - stub
+    const entryX = endX + stub
+    const midY =
+      startY <= endY
+        ? fromBar.y + fromBar.height + Math.max(4, (rowHeight - fromBar.height) / 2)
+        : fromBar.y - Math.max(4, (rowHeight - fromBar.height) / 2)
+    points = [
+      { x: startX, y: startY },
+      { x: exitX, y: startY },
+      { x: exitX, y: midY },
+      { x: entryX, y: midY },
+      { x: entryX, y: endY },
+      { x: endX, y: endY },
+    ]
+  } else if (endX >= startX + stub * 2) {
     const midX = startX + stub
     points = [
       { x: startX, y: startY },
@@ -200,6 +233,19 @@ function layoutGantt(document, options = {}) {
   const visibleRowIds = new Set(rows.map((row) => row.taskId))
   const visibleStart = timeAtPixels(range.start, viewport.left, scale)
   const visibleEnd = timeAtPixels(visibleStart, viewport.width, scale)
+  const criticalTaskIds =
+    options.criticalTaskIds instanceof Set
+      ? options.criticalTaskIds
+      : Array.isArray(options.criticalTaskIds)
+        ? new Set(options.criticalTaskIds)
+        : new Set()
+  const criticalDependencyIds =
+    options.criticalDependencyIds instanceof Set
+      ? options.criticalDependencyIds
+      : Array.isArray(options.criticalDependencyIds)
+        ? new Set(options.criticalDependencyIds)
+        : new Set()
+
   const barById = new Map()
   const bars = []
 
@@ -209,13 +255,14 @@ function layoutGantt(document, options = {}) {
     if (!schedule) continue
     if (!isScheduleVisible(schedule, task, visibleStart, visibleEnd)) continue
     const bar = buildBar(task, schedule, row.top, rowHeight, range.start, scale)
+    if (criticalTaskIds.has(task.id)) bar.isCritical = true
     barById.set(task.id, bar)
     bars.push(bar)
   }
 
   const dependencyPaths = []
   for (const dependency of document.dependencies || []) {
-    if (dependency.type !== 'FS') continue
+    if (!['FS', 'SS', 'FF', 'SF'].includes(dependency.type)) continue
     const fromIndex = rowIndexById.get(dependency.predecessorId)
     const toIndex = rowIndexById.get(dependency.successorId)
     if (fromIndex === undefined || toIndex === undefined) continue
@@ -233,15 +280,17 @@ function layoutGantt(document, options = {}) {
     const toBar =
       barById.get(toTask.id) ??
       buildBar(toTask, toSchedule, toIndex * rowHeight, rowHeight, range.start, scale)
-    const routed = routeFinishToStart(fromBar, toBar, 12, rowHeight)
-    dependencyPaths.push({
+    const routed = routeDependency(fromBar, toBar, dependency.type, 12, rowHeight)
+    const depPath = {
       dependencyId: dependency.id,
       predecessorId: dependency.predecessorId,
       successorId: dependency.successorId,
       type: dependency.type,
       points: routed.points,
       d: routed.d,
-    })
+    }
+    if (criticalDependencyIds.has(dependency.id)) depPath.isCritical = true
+    dependencyPaths.push(depPath)
   }
 
   return {
