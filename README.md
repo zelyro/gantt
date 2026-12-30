@@ -91,7 +91,7 @@ npm run build:demo  # Build dist/ and static demo/ bundle with @zelyro/icons SVG
 | :--- | :--- |
 | `@zelyro/gantt` | Core store, timeline scale, layout, CPM scheduler, resources, WBS |
 | `@zelyro/gantt/controller` | Headless drag/resize/link state machine, keyboard WBS, ARIA helpers |
-| `@zelyro/gantt/filter` | Typed AST filter (`text`/`number`/`date`/`boolean`/`enum`, `AND`/`OR`/`NOT`, `filterTree`, TanStack adapter) |
+| `@zelyro/gantt/filter` | Re-exports `@zelyro/filter` (single source of truth for typed AST filtering shared with `@zelyro/table`) |
 | `@zelyro/gantt/classes` | Semantic `zg-*` class map (`GANTT_CLASSES`), `createGanttClasses(overrides)`, state builders |
 | `@zelyro/gantt/styles.css` | Optional drop-in theme stylesheet with `--zg-*` dark/light CSS variables |
 | `@zelyro/gantt/interop` | CSV, MS Project XML (MSPDI), and `migrateDocument` |

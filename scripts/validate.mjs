@@ -26,13 +26,11 @@ const required = [
   'src/schedule.mjs',
   'src/interop.mjs',
   'src/controller.mjs',
-  'src/filter.mjs',
   'src/classes.mjs',
   'src/styles.css',
   'src/index.d.ts',
   'src/interop.d.ts',
   'src/controller.d.ts',
-  'src/filter.d.ts',
   'src/classes.d.ts',
   'scripts/build.mjs',
   'scripts/build-demo.mjs',
@@ -47,9 +45,11 @@ for (const relative of required) {
 
 const pkg = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8'))
 if (pkg.name !== '@zelyro/gantt') throw new Error('Unexpected package name')
-if (pkg.version !== '0.7.0') throw new Error('Package version must be 0.7.0')
-if (pkg.dependencies && Object.keys(pkg.dependencies).length > 0) {
-  throw new Error('Core package must have zero runtime dependencies')
+if (pkg.version !== '0.7.1') throw new Error('Package version must be 0.7.1')
+const deps = Object.keys(pkg.dependencies ?? {})
+const thirdPartyDeps = deps.filter((name) => !name.startsWith('@zelyro/'))
+if (thirdPartyDeps.length > 0) {
+  throw new Error(`Core package must have zero third-party runtime dependencies (found: ${thirdPartyDeps.join(', ')})`)
 }
 
 const dts = await readFile(resolve(root, 'src/index.d.ts'), 'utf8')
@@ -110,29 +110,10 @@ for (const name of expectedCtrlExports) {
 }
 console.log(`Validated ${pkg.name}/controller (${expectedCtrlExports.length} declared exports)`)
 
-const filterDts = await readFile(resolve(root, 'src/filter.d.ts'), 'utf8')
-const expectedFilterExports = [
-  'createFilterClasses',
-  'getOperatorsForType',
-  'operatorNeedsValue',
-  'operatorNeedsSecondValue',
-  'isFilterGroup',
-  'validateFilterNode',
-  'hasActiveFilter',
-  'evaluateFilter',
-  'filterCollection',
-  'filterTree',
-  'formatFilterSummary',
-  'serializeFilter',
-  'deserializeFilter',
-  'createTanStackFilterFn',
-]
-for (const name of expectedFilterExports) {
-  if (!filterDts.includes(`export function ${name}(`) && !filterDts.includes(`export function ${name}<`)) {
-    throw new Error(`Missing TypeScript declaration for filter export: ${name}`)
-  }
+if (!pkg.dependencies?.['@zelyro/filter']) {
+  throw new Error('Expected @zelyro/filter dependency for @zelyro/gantt/filter re-export')
 }
-console.log(`Validated ${pkg.name}/filter (${expectedFilterExports.length} declared fn exports)`)
+console.log(`Validated ${pkg.name}/filter (re-exports @zelyro/filter@${pkg.dependencies['@zelyro/filter']})`)
 
 const classesDts = await readFile(resolve(root, 'src/classes.d.ts'), 'utf8')
 const expectedClassExports = [

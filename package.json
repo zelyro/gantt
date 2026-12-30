@@ -1,6 +1,6 @@
 {
   "name": "@zelyro/gantt",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "An accessible, framework-agnostic Gantt scheduling core for modern web applications.",
   "license": "MIT",
   "type": "module",
@@ -70,6 +70,9 @@
   ],
   "engines": {
     "node": ">=20"
+  },
+  "dependencies": {
+    "@zelyro/filter": "^0.1.0"
   },
   "devDependencies": {
     "@zelyro/icons": "^0.7.0"

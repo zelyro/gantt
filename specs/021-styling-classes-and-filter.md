@@ -26,9 +26,10 @@ Make `@zelyro/gantt` effortless to style and theme in any framework or CSS stack
 - Includes built-in dark (default) and `[data-theme="light"]` token presets.
 - Never imported implicitly by JS modules (`sideEffects: false` stays intact).
 
-### 2.3 `@zelyro/gantt/filter` (`src/filter.mjs`, `src/filter.d.ts`)
-- Self-contained zero-dependency mirror of `@zelyro/filter` (so CI and npm installs stay standalone with zero cross-repo or runtime dependencies).
-- Provides `text`, `number`, `date`, `boolean`, `enum` operators, nested `and`/`or`/`not` AST groups, `filterTree` (with `keepParents` + orphan `parentId` cleanup), `formatFilterSummary`, `serializeFilter`/`deserializeFilter`, `createTanStackFilterFn`, and `FILTER_CLASSES` (`zf-*`).
+### 2.3 `@zelyro/gantt/filter` (re-export of `@zelyro/filter`)
+- Depends on `@zelyro/filter@^0.1.0` (single source of truth shared with `@zelyro/table`, zero third-party dependencies).
+- `dist/filter.{mjs,cjs,d.ts}` directly re-export `@zelyro/filter` — no duplicated filter source inside `zelyro/gantt`.
+- Provides `text`, `number`, `date`, `boolean`, `enum` operators, nested `and`/`or`/`not` AST groups, `filterTree`, `formatFilterSummary`, `serializeFilter`/`deserializeFilter`, `createTanStackFilterFn`, and `FILTER_CLASSES` (`zf-*`).
 
 ## 3. Invariants
 
