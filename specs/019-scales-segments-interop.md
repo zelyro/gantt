@@ -1,7 +1,7 @@
 # Spec 019: Extended Timeline Scales, Header Tiers, Segments, Filtering & Interop
 
-- **Status:** Draft
-- **Applies to:** `@zelyro/gantt` v0.5.0 (planned)
+- **Status:** Accepted
+- **Applies to:** `@zelyro/gantt` v0.5.0
 - **Benchmark:** Bryntum Gantt, DHTMLX Gantt, SVAR Gantt, Frappe Gantt, Microsoft Project
 
 ## 1. Objective
@@ -48,8 +48,8 @@ Complete the layout, filtering, and interoperability ergonomics needed by real-w
 - All header tiers, ticks, bars, baselines, segments, deadlines, dependency paths, and markers share a single coordinate origin (`range.start`).
 - Subpath exports (if used for interop) preserve zero runtime dependencies.
 
-## 5. Open Decisions (Resolve Before Accepting)
+## 5. Decisions
 
-1. Confirm whether interop (`CSV` / `MSPDI XML`) ships as a separate subpath (`@zelyro/gantt/interop`) or companion package to keep the core bundle minimal.
-2. Confirm whether `segments` affect CPM duration (sum of segment lengths) or remain visual slices inside `[start, end]`.
-3. Prioritize ordering between `@zelyro/gantt-react` and Specs 017–019.
+1. **Interop packaging:** CSV, MSPDI XML, and `migrateDocument` ship as a zero-dependency subpath export (`@zelyro/gantt/interop` → `dist/interop.{mjs,cjs,d.ts}`) so the core entry bundle stays compact.
+2. **Segments semantics:** `segments` are validated non-overlapping intervals inside `[task.start, task.end]` and emitted visually on `bar.segments[]`; CPM continues scheduling against the task's `[start, end]` envelope in v0.5.0.
+3. **Roadmap sequence:** Complete Spec 019 (`v0.5.0`) across core + interop + demo first; follow up with `@zelyro/gantt-react` and the headless gesture controller as separate packages per `SPEC.md` Decision #7.

@@ -15,7 +15,9 @@ const EXPORTS = [
   'distanceInPixels',
   'timeAtPixels',
   'generateTimelineTicks',
+  'generateHeaderTiers',
   'flattenVisibleTasks',
+  'filterTasks',
   'computeWbsCodes',
   'datedTaskRange',
   'layoutGantt',
@@ -35,12 +37,22 @@ function stripModuleSyntax(source, label) {
   return withoutExports.trim()
 }
 
-const [core, time, layout, schedule, types] = await Promise.all([
+const INTEROP_EXPORTS = [
+  'exportToCsv',
+  'parseCsvTasks',
+  'exportToMspXml',
+  'parseMspXml',
+  'migrateDocument',
+]
+
+const [core, time, layout, schedule, types, interop, interopTypes] = await Promise.all([
   fs.readFile(path.resolve(root, 'src/core.mjs'), 'utf8'),
   fs.readFile(path.resolve(root, 'src/time.mjs'), 'utf8'),
   fs.readFile(path.resolve(root, 'src/layout.mjs'), 'utf8'),
   fs.readFile(path.resolve(root, 'src/schedule.mjs'), 'utf8'),
   fs.readFile(path.resolve(root, 'src/index.d.ts'), 'utf8'),
+  fs.readFile(path.resolve(root, 'src/interop.mjs'), 'utf8'),
+  fs.readFile(path.resolve(root, 'src/interop.d.ts'), 'utf8'),
 ])
 
 const body = [
@@ -54,8 +66,18 @@ const exportList = EXPORTS.map((name) => `  ${name},`).join('\n')
 const esmSource = `${body}\n\nexport {\n${exportList}\n}\n`
 const cjsSource = `'use strict'\n\n${body}\n\nmodule.exports = {\n${exportList}\n}\n`
 
+const interopBody = stripModuleSyntax(interop, 'src/interop.mjs')
+const interopExportList = INTEROP_EXPORTS.map((name) => `  ${name},`).join('\n')
+const interopEsmSource = `${interopBody}\n\nexport {\n${interopExportList}\n}\n`
+const interopCjsSource = `'use strict'\n\n${interopBody}\n\nmodule.exports = {\n${interopExportList}\n}\n`
+
 await fs.mkdir(dist, { recursive: true })
-await fs.writeFile(path.resolve(dist, 'index.mjs'), esmSource, 'utf8')
-await fs.writeFile(path.resolve(dist, 'index.cjs'), cjsSource, 'utf8')
-await fs.writeFile(path.resolve(dist, 'index.d.ts'), types.replace(/\r\n/g, '\n'), 'utf8')
-console.log(`Built @zelyro/gantt (${EXPORTS.length} exports) to ${dist}`)
+await Promise.all([
+  fs.writeFile(path.resolve(dist, 'index.mjs'), esmSource, 'utf8'),
+  fs.writeFile(path.resolve(dist, 'index.cjs'), cjsSource, 'utf8'),
+  fs.writeFile(path.resolve(dist, 'index.d.ts'), types.replace(/\r\n/g, '\n'), 'utf8'),
+  fs.writeFile(path.resolve(dist, 'interop.mjs'), interopEsmSource, 'utf8'),
+  fs.writeFile(path.resolve(dist, 'interop.cjs'), interopCjsSource, 'utf8'),
+  fs.writeFile(path.resolve(dist, 'interop.d.ts'), interopTypes.replace(/\r\n/g, '\n'), 'utf8'),
+])
+console.log(`Built @zelyro/gantt (${EXPORTS.length} core + ${INTEROP_EXPORTS.length} interop exports) to ${dist}`)

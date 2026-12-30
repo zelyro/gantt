@@ -179,7 +179,31 @@ function buildBar(task, schedule, rowTop, rowHeight, rangeStart, scale, baseline
   if (Number.isFinite(task.deadline)) {
     bar.deadlineX = distanceInPixels(rangeStart, task.deadline, scale)
   }
+  if (Array.isArray(task.segments) && task.segments.length) {
+    bar.segments = task.segments.map((seg) => {
+      const s = {
+        x: distanceInPixels(rangeStart, seg.start, scale),
+        width: Math.max(0, distanceInPixels(seg.start, seg.end, scale)),
+      }
+      if (typeof seg.label === 'string') s.label = seg.label
+      return s
+    })
+  }
   return bar
+}
+
+function filterTasks(tasks, predicate) {
+  const byId = new Map(tasks.map((t) => [t.id, t]))
+  const keep = new Set()
+  for (const task of tasks) {
+    if (!predicate(task)) continue
+    let curr = task
+    while (curr && !keep.has(curr.id)) {
+      keep.add(curr.id)
+      curr = curr.parentId ? byId.get(curr.parentId) : null
+    }
+  }
+  return tasks.filter((t) => keep.has(t.id))
 }
 
 function computeWbsCodes(tasks) {
@@ -382,11 +406,28 @@ function layoutGantt(document, options = {}) {
     dependencyPaths.push(depPath)
   }
 
+  const markers = []
+  if (Array.isArray(options.markers)) {
+    for (const marker of options.markers) {
+      if (!marker || !Number.isFinite(marker.time)) continue
+      if (marker.time < visibleStart || marker.time > visibleEnd) continue
+      const entry = {
+        id: marker.id,
+        time: marker.time,
+        x: distanceInPixels(range.start, marker.time, scale),
+      }
+      if (typeof marker.label === 'string') entry.label = marker.label
+      if (typeof marker.kind === 'string') entry.kind = marker.kind
+      markers.push(entry)
+    }
+  }
+
   return {
     rows,
     bars,
     dependencyPaths,
     ticks: generateTimelineTicks(visibleStart, visibleEnd, scale, range.start),
+    markers,
     visibleTimeRange: { start: visibleStart, end: visibleEnd },
     totalWidth: distanceInPixels(range.start, range.end, scale),
     totalHeight: allRows.length * rowHeight,
@@ -395,6 +436,7 @@ function layoutGantt(document, options = {}) {
 
 export {
   flattenVisibleTasks,
+  filterTasks,
   datedTaskRange,
   layoutGantt,
   computeWbsCodes,

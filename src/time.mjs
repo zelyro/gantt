@@ -1,5 +1,6 @@
-const TIME_UNITS = new Set(['day', 'week', 'month'])
+const TIME_UNITS = new Set(['hour', 'day', 'week', 'month', 'quarter', 'year'])
 const MAX_GUARD = 100000
+const HOUR_MS = 3_600_000
 const dtfCache = new Map()
 
 function assertUnit(unit) {
@@ -34,9 +35,12 @@ function getLabelFormatter(unit, locale, timeZone) {
   const key = `label:${unit}:${locale}:${timeZone}`
   if (!dtfCache.has(key)) {
     const formats = {
+      hour: { hour: '2-digit', minute: '2-digit', hour12: false },
       day: { weekday: 'short', month: 'short', day: 'numeric' },
       week: { month: 'short', day: 'numeric' },
       month: { month: 'long', year: 'numeric' },
+      quarter: { year: 'numeric' },
+      year: { year: 'numeric' },
     }
     dtfCache.set(key, new Intl.DateTimeFormat(locale, { ...formats[unit], timeZone }))
   }
@@ -96,7 +100,18 @@ function daysInMonth(year, month) {
 }
 
 function calendarStart(epoch, unit, weekStartsOn = 1, timeZone = 'UTC') {
+  if (unit === 'hour') {
+    const floored = Math.floor(epoch / HOUR_MS) * HOUR_MS
+    return floored
+  }
   const parts = getZonedParts(epoch, timeZone)
+  if (unit === 'year') {
+    return zonedMidnightUtc(parts.year, 1, 1, timeZone)
+  }
+  if (unit === 'quarter') {
+    const qMonth = Math.floor((parts.month - 1) / 3) * 3 + 1
+    return zonedMidnightUtc(parts.year, qMonth, 1, timeZone)
+  }
   if (unit === 'month') {
     return zonedMidnightUtc(parts.year, parts.month, 1, timeZone)
   }
@@ -109,6 +124,9 @@ function calendarStart(epoch, unit, weekStartsOn = 1, timeZone = 'UTC') {
 }
 
 function calendarAdd(epoch, unit, amount, timeZone = 'UTC') {
+  if (unit === 'hour') {
+    return epoch + amount * HOUR_MS
+  }
   const parts = getZonedParts(epoch, timeZone)
   const timeOfDayMs =
     epoch - zonedMidnightUtc(parts.year, parts.month, parts.day, timeZone)
@@ -126,7 +144,8 @@ function calendarAdd(epoch, unit, amount, timeZone = 'UTC') {
       timeOfDayMs
     )
   }
-  const totalMonths = parts.year * 12 + (parts.month - 1) + amount
+  const monthDelta = unit === 'year' ? amount * 12 : unit === 'quarter' ? amount * 3 : amount
+  const totalMonths = parts.year * 12 + (parts.month - 1) + monthDelta
   const nextYear = Math.floor(totalMonths / 12)
   const nextMonth = ((totalMonths % 12) + 12) % 12 + 1
   const nextDay = Math.min(parts.day, daysInMonth(nextYear, nextMonth))
@@ -138,6 +157,10 @@ function scaleDuration(epoch, unit, step, timeZone = 'UTC') {
 }
 
 function scaleLabel(epoch, unit, locale, timeZone) {
+  if (unit === 'quarter') {
+    const p = getZonedParts(epoch, timeZone)
+    return `Q${Math.floor((p.month - 1) / 3) + 1} ${p.year}`
+  }
   return getLabelFormatter(unit, locale, timeZone).format(new Date(epoch))
 }
 
@@ -290,9 +313,72 @@ function generateTimelineTicks(start, end, scale, origin = start) {
   return ticks
 }
 
+const PARENT_HEADER_UNIT = {
+  hour: 'day',
+  day: 'month',
+  week: 'month',
+  month: 'year',
+  quarter: 'year',
+  year: null,
+}
+
+function generateHeaderTiers(start, end, scale, origin = start) {
+  assertFiniteTime(start, 'start')
+  assertFiniteTime(end, 'end')
+  assertFiniteTime(origin, 'origin')
+  if (end <= start) return { top: [], bottom: [] }
+
+  const bottom = []
+  let cursor = scale.startOf(start)
+  let guard = 0
+  while (cursor < end) {
+    const next = scale.add(cursor, scale.step)
+    const segStart = Math.max(start, cursor)
+    const segEnd = Math.min(end, next)
+    if (segEnd > segStart) {
+      bottom.push({
+        time: cursor,
+        label: scale.format(cursor),
+        x: distanceInPixels(origin, segStart, scale),
+        width: distanceInPixels(segStart, segEnd, scale),
+      })
+    }
+    cursor = next
+    if (++guard > MAX_GUARD) throw new Error('Timeline range is too large to generate headers')
+  }
+
+  const parentUnit = PARENT_HEADER_UNIT[scale.unit] ?? null
+  const top = []
+  if (parentUnit) {
+    let pCursor = calendarStart(start, parentUnit, scale.weekStartsOn, scale.timeZone)
+    let pGuard = 0
+    while (pCursor < end) {
+      const pNext = calendarAdd(pCursor, parentUnit, 1, scale.timeZone)
+      const segStart = Math.max(start, pCursor)
+      const segEnd = Math.min(end, pNext)
+      if (segEnd > segStart) {
+        top.push({
+          time: pCursor,
+          label: scaleLabel(pCursor, parentUnit, scale.locale, scale.timeZone),
+          x: distanceInPixels(origin, segStart, scale),
+          width: distanceInPixels(segStart, segEnd, scale),
+        })
+      }
+      pCursor = pNext
+      if (++pGuard > MAX_GUARD) throw new Error('Timeline range is too large to generate header tiers')
+    }
+  }
+
+  return { top, bottom }
+}
+
 export {
   createTimelineScale,
   distanceInPixels,
   timeAtPixels,
   generateTimelineTicks,
+  generateHeaderTiers,
+  getPartsFormatter,
+  getZonedParts,
+  zonedMidnightUtc,
 }

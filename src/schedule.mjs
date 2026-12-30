@@ -1,84 +1,18 @@
 import { validateDocument, normalizeDocument } from './core.mjs'
+import { getPartsFormatter, getZonedParts, zonedMidnightUtc } from './time.mjs'
 
 const SCHEDULE_DAY_MS = 86_400_000
 const MAX_CALENDAR_GUARD = 50_000
-const schedDtfCache = new Map()
-
-function schedGetPartsFormatter(timeZone) {
-  if (!schedDtfCache.has(timeZone)) {
-    schedDtfCache.set(
-      timeZone,
-      new Intl.DateTimeFormat('en-US', {
-        timeZone,
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-        hour12: false,
-      }),
-    )
-  }
-  return schedDtfCache.get(timeZone)
-}
-
-function schedZonedParts(epoch, timeZone) {
-  if (timeZone === 'UTC') {
-    const d = new Date(epoch)
-    return {
-      year: d.getUTCFullYear(),
-      month: d.getUTCMonth() + 1,
-      day: d.getUTCDate(),
-      hour: d.getUTCHours(),
-      minute: d.getUTCMinutes(),
-      second: d.getUTCSeconds(),
-      weekday: d.getUTCDay(),
-    }
-  }
-  const parts = schedGetPartsFormatter(timeZone).formatToParts(new Date(epoch))
-  const out = {}
-  for (const p of parts) {
-    if (p.type !== 'literal') out[p.type] = Number(p.value)
-  }
-  const hour = out.hour === 24 ? 0 : out.hour
-  const weekday = new Date(Date.UTC(out.year, out.month - 1, out.day)).getUTCDay()
-  return {
-    year: out.year,
-    month: out.month,
-    day: out.day,
-    hour,
-    minute: out.minute,
-    second: out.second,
-    weekday,
-  }
-}
-
-function schedZonedOffsetMs(epoch, timeZone) {
-  if (timeZone === 'UTC') return 0
-  const p = schedZonedParts(epoch, timeZone)
-  const asUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second)
-  return asUtc - Math.floor(epoch / 1000) * 1000
-}
-
-function schedZonedMidnight(year, month, day, timeZone) {
-  const guess = Date.UTC(year, month - 1, day, 0, 0, 0, 0)
-  if (timeZone === 'UTC') return guess
-  const first = schedZonedOffsetMs(guess, timeZone)
-  const candidate = guess - first
-  const second = schedZonedOffsetMs(candidate, timeZone)
-  return guess - second
-}
 
 function schedDayStart(epoch, timeZone) {
-  const p = schedZonedParts(epoch, timeZone)
-  return schedZonedMidnight(p.year, p.month, p.day, timeZone)
+  const p = getZonedParts(epoch, timeZone)
+  return zonedMidnightUtc(p.year, p.month, p.day, timeZone)
 }
 
 function schedAddCalendarDays(epoch, days, timeZone) {
-  const p = schedZonedParts(epoch, timeZone)
+  const p = getZonedParts(epoch, timeZone)
   const shifted = new Date(Date.UTC(p.year, p.month - 1, p.day + days))
-  return schedZonedMidnight(
+  return zonedMidnightUtc(
     shifted.getUTCFullYear(),
     shifted.getUTCMonth() + 1,
     shifted.getUTCDate(),
@@ -87,7 +21,7 @@ function schedAddCalendarDays(epoch, days, timeZone) {
 }
 
 function schedDateKey(epoch, timeZone) {
-  const p = schedZonedParts(epoch, timeZone)
+  const p = getZonedParts(epoch, timeZone)
   const m = String(p.month).padStart(2, '0')
   const d = String(p.day).padStart(2, '0')
   return `${p.year}-${m}-${d}`
@@ -96,7 +30,7 @@ function schedDateKey(epoch, timeZone) {
 function createWorkingCalendar(options = {}) {
   const timeZone = options.timeZone ?? 'UTC'
   // Validate timeZone early
-  schedGetPartsFormatter(timeZone)
+  getPartsFormatter(timeZone)
 
   const workingDaysInput = options.workingDays ?? [1, 2, 3, 4, 5]
   const workingDays = new Set(workingDaysInput)
@@ -137,7 +71,7 @@ function createWorkingCalendar(options = {}) {
   }
 
   const isWorkingDay = (epoch) => {
-    const p = schedZonedParts(epoch, timeZone)
+    const p = getZonedParts(epoch, timeZone)
     const key = `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`
     // Later matching exceptions override earlier exceptions, holidays, and weekday defaults
     let overridden = null

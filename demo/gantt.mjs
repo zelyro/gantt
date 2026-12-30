@@ -136,6 +136,26 @@ function validateTasks(tasks) {
         }
       }
     }
+    if (task.segments !== undefined) {
+      if (!Array.isArray(task.segments)) {
+        errors.push(diagnostic('task.segments', 'Task segments must be an array', { taskIds: [task.id] }))
+      } else {
+        let prevEnd = -Infinity
+        for (const seg of task.segments) {
+          if (!seg || typeof seg !== 'object' || !Number.isFinite(seg.start) || seg.start < 0 || !Number.isFinite(seg.end) || seg.end < seg.start) {
+            errors.push(diagnostic('task.segment-range', 'Each segment must have finite non-negative start <= end', { taskIds: [task.id] }))
+            continue
+          }
+          if (seg.start < prevEnd) {
+            errors.push(diagnostic('task.segment-overlap', 'Task segments must be sorted and non-overlapping', { taskIds: [task.id] }))
+          }
+          if ((Number.isFinite(task.start) && seg.start < task.start) || (Number.isFinite(task.end) && seg.end > task.end)) {
+            errors.push(diagnostic('task.segment-bounds', 'Task segments must lie within [task.start, task.end]', { taskIds: [task.id] }))
+          }
+          prevEnd = seg.end
+        }
+      }
+    }
   }
 
   for (const task of tasks) {
@@ -692,8 +712,9 @@ function createGanttStore(input) {
   return { getSnapshot, subscribe, preview, dispatch, undo, redo, canUndo, canRedo }
 }
 
-const TIME_UNITS = new Set(['day', 'week', 'month'])
+const TIME_UNITS = new Set(['hour', 'day', 'week', 'month', 'quarter', 'year'])
 const MAX_GUARD = 100000
+const HOUR_MS = 3_600_000
 const dtfCache = new Map()
 
 function assertUnit(unit) {
@@ -728,9 +749,12 @@ function getLabelFormatter(unit, locale, timeZone) {
   const key = `label:${unit}:${locale}:${timeZone}`
   if (!dtfCache.has(key)) {
     const formats = {
+      hour: { hour: '2-digit', minute: '2-digit', hour12: false },
       day: { weekday: 'short', month: 'short', day: 'numeric' },
       week: { month: 'short', day: 'numeric' },
       month: { month: 'long', year: 'numeric' },
+      quarter: { year: 'numeric' },
+      year: { year: 'numeric' },
     }
     dtfCache.set(key, new Intl.DateTimeFormat(locale, { ...formats[unit], timeZone }))
   }
@@ -790,7 +814,18 @@ function daysInMonth(year, month) {
 }
 
 function calendarStart(epoch, unit, weekStartsOn = 1, timeZone = 'UTC') {
+  if (unit === 'hour') {
+    const floored = Math.floor(epoch / HOUR_MS) * HOUR_MS
+    return floored
+  }
   const parts = getZonedParts(epoch, timeZone)
+  if (unit === 'year') {
+    return zonedMidnightUtc(parts.year, 1, 1, timeZone)
+  }
+  if (unit === 'quarter') {
+    const qMonth = Math.floor((parts.month - 1) / 3) * 3 + 1
+    return zonedMidnightUtc(parts.year, qMonth, 1, timeZone)
+  }
   if (unit === 'month') {
     return zonedMidnightUtc(parts.year, parts.month, 1, timeZone)
   }
@@ -803,6 +838,9 @@ function calendarStart(epoch, unit, weekStartsOn = 1, timeZone = 'UTC') {
 }
 
 function calendarAdd(epoch, unit, amount, timeZone = 'UTC') {
+  if (unit === 'hour') {
+    return epoch + amount * HOUR_MS
+  }
   const parts = getZonedParts(epoch, timeZone)
   const timeOfDayMs =
     epoch - zonedMidnightUtc(parts.year, parts.month, parts.day, timeZone)
@@ -820,7 +858,8 @@ function calendarAdd(epoch, unit, amount, timeZone = 'UTC') {
       timeOfDayMs
     )
   }
-  const totalMonths = parts.year * 12 + (parts.month - 1) + amount
+  const monthDelta = unit === 'year' ? amount * 12 : unit === 'quarter' ? amount * 3 : amount
+  const totalMonths = parts.year * 12 + (parts.month - 1) + monthDelta
   const nextYear = Math.floor(totalMonths / 12)
   const nextMonth = ((totalMonths % 12) + 12) % 12 + 1
   const nextDay = Math.min(parts.day, daysInMonth(nextYear, nextMonth))
@@ -832,6 +871,10 @@ function scaleDuration(epoch, unit, step, timeZone = 'UTC') {
 }
 
 function scaleLabel(epoch, unit, locale, timeZone) {
+  if (unit === 'quarter') {
+    const p = getZonedParts(epoch, timeZone)
+    return `Q${Math.floor((p.month - 1) / 3) + 1} ${p.year}`
+  }
   return getLabelFormatter(unit, locale, timeZone).format(new Date(epoch))
 }
 
@@ -982,6 +1025,65 @@ function generateTimelineTicks(start, end, scale, origin = start) {
     if (++guard > MAX_GUARD) throw new Error('Timeline range is too large to generate')
   }
   return ticks
+}
+
+const PARENT_HEADER_UNIT = {
+  hour: 'day',
+  day: 'month',
+  week: 'month',
+  month: 'year',
+  quarter: 'year',
+  year: null,
+}
+
+function generateHeaderTiers(start, end, scale, origin = start) {
+  assertFiniteTime(start, 'start')
+  assertFiniteTime(end, 'end')
+  assertFiniteTime(origin, 'origin')
+  if (end <= start) return { top: [], bottom: [] }
+
+  const bottom = []
+  let cursor = scale.startOf(start)
+  let guard = 0
+  while (cursor < end) {
+    const next = scale.add(cursor, scale.step)
+    const segStart = Math.max(start, cursor)
+    const segEnd = Math.min(end, next)
+    if (segEnd > segStart) {
+      bottom.push({
+        time: cursor,
+        label: scale.format(cursor),
+        x: distanceInPixels(origin, segStart, scale),
+        width: distanceInPixels(segStart, segEnd, scale),
+      })
+    }
+    cursor = next
+    if (++guard > MAX_GUARD) throw new Error('Timeline range is too large to generate headers')
+  }
+
+  const parentUnit = PARENT_HEADER_UNIT[scale.unit] ?? null
+  const top = []
+  if (parentUnit) {
+    let pCursor = calendarStart(start, parentUnit, scale.weekStartsOn, scale.timeZone)
+    let pGuard = 0
+    while (pCursor < end) {
+      const pNext = calendarAdd(pCursor, parentUnit, 1, scale.timeZone)
+      const segStart = Math.max(start, pCursor)
+      const segEnd = Math.min(end, pNext)
+      if (segEnd > segStart) {
+        top.push({
+          time: pCursor,
+          label: scaleLabel(pCursor, parentUnit, scale.locale, scale.timeZone),
+          x: distanceInPixels(origin, segStart, scale),
+          width: distanceInPixels(segStart, segEnd, scale),
+        })
+      }
+      pCursor = pNext
+      if (++pGuard > MAX_GUARD) throw new Error('Timeline range is too large to generate header tiers')
+    }
+  }
+
+  return { top, bottom }
 }
 
 function defaultExpandedSet(tasks) {
@@ -1158,7 +1260,31 @@ function buildBar(task, schedule, rowTop, rowHeight, rangeStart, scale, baseline
   if (Number.isFinite(task.deadline)) {
     bar.deadlineX = distanceInPixels(rangeStart, task.deadline, scale)
   }
+  if (Array.isArray(task.segments) && task.segments.length) {
+    bar.segments = task.segments.map((seg) => {
+      const s = {
+        x: distanceInPixels(rangeStart, seg.start, scale),
+        width: Math.max(0, distanceInPixels(seg.start, seg.end, scale)),
+      }
+      if (typeof seg.label === 'string') s.label = seg.label
+      return s
+    })
+  }
   return bar
+}
+
+function filterTasks(tasks, predicate) {
+  const byId = new Map(tasks.map((t) => [t.id, t]))
+  const keep = new Set()
+  for (const task of tasks) {
+    if (!predicate(task)) continue
+    let curr = task
+    while (curr && !keep.has(curr.id)) {
+      keep.add(curr.id)
+      curr = curr.parentId ? byId.get(curr.parentId) : null
+    }
+  }
+  return tasks.filter((t) => keep.has(t.id))
 }
 
 function computeWbsCodes(tasks) {
@@ -1361,11 +1487,28 @@ function layoutGantt(document, options = {}) {
     dependencyPaths.push(depPath)
   }
 
+  const markers = []
+  if (Array.isArray(options.markers)) {
+    for (const marker of options.markers) {
+      if (!marker || !Number.isFinite(marker.time)) continue
+      if (marker.time < visibleStart || marker.time > visibleEnd) continue
+      const entry = {
+        id: marker.id,
+        time: marker.time,
+        x: distanceInPixels(range.start, marker.time, scale),
+      }
+      if (typeof marker.label === 'string') entry.label = marker.label
+      if (typeof marker.kind === 'string') entry.kind = marker.kind
+      markers.push(entry)
+    }
+  }
+
   return {
     rows,
     bars,
     dependencyPaths,
     ticks: generateTimelineTicks(visibleStart, visibleEnd, scale, range.start),
+    markers,
     visibleTimeRange: { start: visibleStart, end: visibleEnd },
     totalWidth: distanceInPixels(range.start, range.end, scale),
     totalHeight: allRows.length * rowHeight,
@@ -1374,83 +1517,16 @@ function layoutGantt(document, options = {}) {
 
 const SCHEDULE_DAY_MS = 86_400_000
 const MAX_CALENDAR_GUARD = 50_000
-const schedDtfCache = new Map()
-
-function schedGetPartsFormatter(timeZone) {
-  if (!schedDtfCache.has(timeZone)) {
-    schedDtfCache.set(
-      timeZone,
-      new Intl.DateTimeFormat('en-US', {
-        timeZone,
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-        hour12: false,
-      }),
-    )
-  }
-  return schedDtfCache.get(timeZone)
-}
-
-function schedZonedParts(epoch, timeZone) {
-  if (timeZone === 'UTC') {
-    const d = new Date(epoch)
-    return {
-      year: d.getUTCFullYear(),
-      month: d.getUTCMonth() + 1,
-      day: d.getUTCDate(),
-      hour: d.getUTCHours(),
-      minute: d.getUTCMinutes(),
-      second: d.getUTCSeconds(),
-      weekday: d.getUTCDay(),
-    }
-  }
-  const parts = schedGetPartsFormatter(timeZone).formatToParts(new Date(epoch))
-  const out = {}
-  for (const p of parts) {
-    if (p.type !== 'literal') out[p.type] = Number(p.value)
-  }
-  const hour = out.hour === 24 ? 0 : out.hour
-  const weekday = new Date(Date.UTC(out.year, out.month - 1, out.day)).getUTCDay()
-  return {
-    year: out.year,
-    month: out.month,
-    day: out.day,
-    hour,
-    minute: out.minute,
-    second: out.second,
-    weekday,
-  }
-}
-
-function schedZonedOffsetMs(epoch, timeZone) {
-  if (timeZone === 'UTC') return 0
-  const p = schedZonedParts(epoch, timeZone)
-  const asUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second)
-  return asUtc - Math.floor(epoch / 1000) * 1000
-}
-
-function schedZonedMidnight(year, month, day, timeZone) {
-  const guess = Date.UTC(year, month - 1, day, 0, 0, 0, 0)
-  if (timeZone === 'UTC') return guess
-  const first = schedZonedOffsetMs(guess, timeZone)
-  const candidate = guess - first
-  const second = schedZonedOffsetMs(candidate, timeZone)
-  return guess - second
-}
 
 function schedDayStart(epoch, timeZone) {
-  const p = schedZonedParts(epoch, timeZone)
-  return schedZonedMidnight(p.year, p.month, p.day, timeZone)
+  const p = getZonedParts(epoch, timeZone)
+  return zonedMidnightUtc(p.year, p.month, p.day, timeZone)
 }
 
 function schedAddCalendarDays(epoch, days, timeZone) {
-  const p = schedZonedParts(epoch, timeZone)
+  const p = getZonedParts(epoch, timeZone)
   const shifted = new Date(Date.UTC(p.year, p.month - 1, p.day + days))
-  return schedZonedMidnight(
+  return zonedMidnightUtc(
     shifted.getUTCFullYear(),
     shifted.getUTCMonth() + 1,
     shifted.getUTCDate(),
@@ -1459,7 +1535,7 @@ function schedAddCalendarDays(epoch, days, timeZone) {
 }
 
 function schedDateKey(epoch, timeZone) {
-  const p = schedZonedParts(epoch, timeZone)
+  const p = getZonedParts(epoch, timeZone)
   const m = String(p.month).padStart(2, '0')
   const d = String(p.day).padStart(2, '0')
   return `${p.year}-${m}-${d}`
@@ -1468,7 +1544,7 @@ function schedDateKey(epoch, timeZone) {
 function createWorkingCalendar(options = {}) {
   const timeZone = options.timeZone ?? 'UTC'
   // Validate timeZone early
-  schedGetPartsFormatter(timeZone)
+  getPartsFormatter(timeZone)
 
   const workingDaysInput = options.workingDays ?? [1, 2, 3, 4, 5]
   const workingDays = new Set(workingDaysInput)
@@ -1509,7 +1585,7 @@ function createWorkingCalendar(options = {}) {
   }
 
   const isWorkingDay = (epoch) => {
-    const p = schedZonedParts(epoch, timeZone)
+    const p = getZonedParts(epoch, timeZone)
     const key = `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`
     // Later matching exceptions override earlier exceptions, holidays, and weekday defaults
     let overridden = null
@@ -2338,7 +2414,9 @@ export {
   distanceInPixels,
   timeAtPixels,
   generateTimelineTicks,
+  generateHeaderTiers,
   flattenVisibleTasks,
+  filterTasks,
   computeWbsCodes,
   datedTaskRange,
   layoutGantt,

@@ -2,10 +2,12 @@ import {
   createGanttStore,
   createTimelineScale,
   createWorkingCalendar,
+  generateHeaderTiers,
   scheduleDocument,
   summarizeSchedule,
   computeResourceLoad,
   computeWbsCodes,
+  filterTasks,
   layoutGantt,
   datedTaskRange,
   distanceInPixels,
@@ -68,7 +70,21 @@ const createDemoDocument = () => ({
 
     { id: 'phase-2', kind: 'summary', name: 'Core Engineering' },
     { id: 'core-api', kind: 'task', name: 'Scheduling Engine', parentId: 'phase-2', start: d('2025-01-14'), end: d('2025-01-21'), baselineStart: d('2025-01-14'), baselineEnd: d('2025-01-20'), progress: 0.65 },
-    { id: 'ui-grid', kind: 'task', name: 'Timeline Renderer', parentId: 'phase-2', start: d('2025-01-15'), end: d('2025-01-22'), baselineStart: d('2025-01-14'), baselineEnd: d('2025-01-20'), progress: 0.4 },
+    {
+      id: 'ui-grid',
+      kind: 'task',
+      name: 'Timeline Renderer',
+      parentId: 'phase-2',
+      start: d('2025-01-15'),
+      end: d('2025-01-22'),
+      baselineStart: d('2025-01-14'),
+      baselineEnd: d('2025-01-20'),
+      segments: [
+        { start: d('2025-01-15'), end: d('2025-01-17'), label: 'Grid' },
+        { start: d('2025-01-19'), end: d('2025-01-22'), label: 'SVG Links' },
+      ],
+      progress: 0.4,
+    },
     { id: 'docs', kind: 'task', name: 'API Docs & Guides', parentId: 'phase-2', start: d('2025-01-15'), end: d('2025-01-17'), baselineStart: d('2025-01-16'), baselineEnd: d('2025-01-19'), constraintType: 'ALAP', progress: 0.25 },
     { id: 'qa', kind: 'task', name: 'Integration Tests', parentId: 'phase-2', start: d('2025-01-21'), end: d('2025-01-25'), baselineStart: d('2025-01-20'), baselineEnd: d('2025-01-24'), deadline: d('2025-01-24'), progress: 0.1 },
 
@@ -104,6 +120,7 @@ const ZOOM_CONFIG = {
   day: { unit: 'day', pixelsPerStep: 44 },
   week: { unit: 'week', pixelsPerStep: 112 },
   month: { unit: 'month', pixelsPerStep: 180 },
+  quarter: { unit: 'quarter', pixelsPerStep: 280 },
 }
 
 let store = createGanttStore(createDemoDocument())
@@ -111,6 +128,7 @@ let zoom = 'day'
 let showCritical = true
 let showBaseline = true
 let skipWeekends = true
+let filterQuery = ''
 let selectedTaskId = 'core-api'
 let expanded = new Set(['phase-1', 'phase-2', 'phase-3'])
 let dragPreviewState = null
@@ -158,19 +176,25 @@ function renderAll() {
   const resourceLoad = computeResourceLoad(doc, cal ? { calendar: cal } : {})
   const wbsCodes = computeWbsCodes(doc.tasks)
   const rawRange = datedTaskRange(doc)
-  const padDays = zoom === 'day' ? 3 : zoom === 'week' ? 7 : 15
+  const padDays = zoom === 'day' ? 3 : zoom === 'week' ? 7 : zoom === 'quarter' ? 45 : 15
   const range = { start: rawRange.start - padDays * DAY, end: rawRange.end + padDays * DAY }
   const totalPx = Math.max(840, distanceInPixels(range.start, range.end, scale))
 
-  const layout = layoutGantt(doc, {
+  const visibleTasks = filterQuery.trim()
+    ? filterTasks(doc.tasks, (t) => t.name.toLowerCase().includes(filterQuery.trim().toLowerCase()))
+    : doc.tasks
+  const layoutDoc = visibleTasks === doc.tasks ? doc : { ...doc, tasks: visibleTasks }
+
+  const layout = layoutGantt(layoutDoc, {
     scale,
     range,
     rowHeight: ROW_H,
     overscanRows: 50,
     expanded,
-    viewport: { top: 0, left: 0, width: totalPx, height: Math.max(600, doc.tasks.length * ROW_H) },
+    viewport: { top: 0, left: 0, width: totalPx, height: Math.max(600, visibleTasks.length * ROW_H) },
     criticalTaskIds: showCritical ? analysis.criticalPath : [],
     criticalDependencyIds: showCritical ? analysis.criticalDependencyIds : [],
+    markers: [{ id: 'status-date', time: d('2025-01-16'), label: 'Status', kind: 'today' }],
   })
 
   const taskById = new Map(doc.tasks.map((t) => [t.id, t]))
@@ -225,61 +249,33 @@ function renderAll() {
     .join('')
   $('treeBody').innerHTML = treeHtml
 
-  // Timeline Header (2-tier non-overlapping header)
+  // Timeline Header (powered by generateHeaderTiers)
   const headerInner = $('timelineHeaderInner')
   headerInner.style.width = totalPx + 'px'
-  const fmtMonthYear = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })
   const fmtWeekDay = new Intl.DateTimeFormat('en-US', { weekday: 'narrow', timeZone: 'UTC' })
-  const fmtShortMonth = new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' })
-
-  if (zoom === 'month') {
-    headerInner.innerHTML = layout.ticks
-      .map((tick) => {
-        const next = scale.add(tick.time, 1)
-        const w = distanceInPixels(tick.time, next, scale)
-        const left = Math.max(0, tick.x)
-        const adjW = tick.x < 0 ? w + tick.x : w
-        if (adjW <= 0) return ''
-        return '<div class="tick-label mono" style="left:' + left + 'px;width:' + adjW + 'px">' + esc(fmtShortMonth.format(new Date(tick.time))) + '</div>'
-      })
-      .join('')
-  } else {
-    // Group months for top tier
-    const monthSpans = []
-    let cursor = Date.UTC(new Date(range.start).getUTCFullYear(), new Date(range.start).getUTCMonth(), 1)
-    while (cursor < range.end) {
-      const nextMonth = Date.UTC(new Date(cursor).getUTCFullYear(), new Date(cursor).getUTCMonth() + 1, 1)
-      const segStart = Math.max(range.start, cursor)
-      const segEnd = Math.min(range.end, nextMonth)
-      const left = distanceInPixels(range.start, segStart, scale)
-      const width = distanceInPixels(segStart, segEnd, scale)
-      if (width > 0) monthSpans.push({ left, width, label: fmtMonthYear.format(new Date(cursor)) })
-      cursor = nextMonth
-    }
-    const topHtml = monthSpans
-      .map((m) => '<div class="tick-month" style="left:' + m.left + 'px;width:' + m.width + 'px">' + esc(m.label) + '</div>')
-      .join('')
-    const bottomHtml = layout.ticks
-      .map((tick) => {
-        const w = scale.pixelsPerStep
-        if (zoom === 'day') {
-          const dt = new Date(tick.time)
-          const dow = dt.getUTCDay()
-          const isWknd = skipWeekends && (dow === 0 || dow === 6)
-          return (
-            '<div class="tick-day mono' + (isWknd ? ' weekend' : '') + '" style="left:' + tick.x + 'px;width:' + w + 'px">' +
-              '<span class="wd">' + fmtWeekDay.format(dt) + '</span>' +
-              '<span class="dn">' + dt.getUTCDate() + '</span>' +
-            '</div>'
-          )
-        }
-        return '<div class="tick-label mono" style="left:' + tick.x + 'px;width:' + w + 'px">' + esc(tick.label) + '</div>'
-      })
-      .join('')
-    headerInner.innerHTML =
-      '<div class="header-tier-top">' + topHtml + '</div>' +
-      '<div class="header-tier-bottom">' + bottomHtml + '</div>'
-  }
+  const tiers = generateHeaderTiers(range.start, range.end, scale, range.start)
+  const topHtml = tiers.top
+    .map((cell) => '<div class="tick-month" style="left:' + cell.x + 'px;width:' + cell.width + 'px">' + esc(cell.label) + '</div>')
+    .join('')
+  const bottomHtml = tiers.bottom
+    .map((cell) => {
+      if (zoom === 'day') {
+        const dt = new Date(cell.time)
+        const dow = dt.getUTCDay()
+        const isWknd = skipWeekends && (dow === 0 || dow === 6)
+        return (
+          '<div class="tick-day mono' + (isWknd ? ' weekend' : '') + '" style="left:' + cell.x + 'px;width:' + cell.width + 'px">' +
+            '<span class="wd">' + fmtWeekDay.format(dt) + '</span>' +
+            '<span class="dn">' + dt.getUTCDate() + '</span>' +
+          '</div>'
+        )
+      }
+      return '<div class="tick-label mono" style="left:' + cell.x + 'px;width:' + cell.width + 'px">' + esc(cell.label) + '</div>'
+    })
+    .join('')
+  headerInner.innerHTML =
+    '<div class="header-tier-top">' + topHtml + '</div>' +
+    '<div class="header-tier-bottom">' + bottomHtml + '</div>'
 
   // Timeline Canvas
   const canvas = $('timelineCanvas')
@@ -301,6 +297,12 @@ function renderAll() {
   }
   for (const row of layout.rows) {
     bgHtml += '<div class="row-band' + (selectedTaskId === row.taskId ? ' selected' : '') + '" style="top:' + row.top + 'px"></div>'
+  }
+  for (const mk of layout.markers || []) {
+    bgHtml +=
+      '<div class="marker-line" style="left:' + mk.x + 'px">' +
+        (mk.label ? '<span class="marker-tag mono">' + esc(mk.label) + '</span>' : '') +
+      '</div>'
   }
 
   // Dependency SVG overlay
@@ -351,12 +353,16 @@ function renderAll() {
           '<span class="milestone-label" style="left:' + (bar.x + 14) + 'px;top:' + (bar.y + 4) + 'px">' + esc(task.name) + (hasConstraint ? ' <span class="constraint-pill mono' + (isViolated ? ' violated' : '') + '">' + esc(task.constraintType) + '</span>' : '') + '</span>'
         )
       }
-      const cls = 'bar ' + bar.kind + (isCrit ? ' critical' : '') + (isSel ? ' selected' : '')
+      const hasSegs = Array.isArray(bar.segments) && bar.segments.length > 0
+      const cls = 'bar ' + bar.kind + (hasSegs ? ' segmented' : '') + (isCrit ? ' critical' : '') + (isSel ? ' selected' : '')
       const pct = Math.round((bar.progress ?? 0) * 100)
       const labelHtml =
-        zoom === 'month' && bar.width < 60
+        (zoom === 'month' || zoom === 'quarter') && bar.width < 60
           ? ''
           : '<span class="' + (bar.width < 120 ? 'bar-label outside' : 'bar-label') + '">' + esc(task.name) + '</span>'
+      const segsHtml = hasSegs
+        ? bar.segments.map((seg) => '<div class="bar-segment" style="left:' + (seg.x - bar.x) + 'px;width:' + Math.max(4, seg.width) + 'px" title="' + esc(seg.label ?? '') + '"></div>').join('')
+        : ''
       const pinHtml = hasConstraint
         ? '<span class="bar-constraint' + (isViolated ? ' violated' : '') + '" title="' + esc(task.constraintType + ' ' + fmtShort(task.constraintDate) + (isViolated ? ' (conflict)' : '')) + '">' + (isViolated ? ICON_ALERT : ICON_PIN) + '</span>'
         : ''
@@ -365,6 +371,7 @@ function renderAll() {
         baselineHtml +
         deadlineHtml +
         '<div class="' + cls + '" data-bar="' + esc(bar.taskId) + '" data-mode="move" style="left:' + bar.x + 'px;top:' + bar.y + 'px;width:' + Math.max(8, bar.width) + 'px;height:' + bar.height + 'px" title="' + esc(task.name) + ' · ' + pct + '%' + esc(cTooltip) + '">' +
+          segsHtml +
           '<div class="bar-progress" style="width:' + pct + '%"></div>' +
           labelHtml +
           pinHtml +
@@ -745,6 +752,12 @@ function renderInspector(doc, analysis, resourceLoad, wbsCodes) {
     renderAll()
   }
 }
+
+// Tree search filter (ancestor-preserving via filterTasks)
+$('treeFilter').addEventListener('input', (e) => {
+  filterQuery = e.target.value
+  renderAll()
+})
 
 // Synchronized scrolling
 $('timelineScroll').addEventListener('scroll', () => {

@@ -2,7 +2,7 @@ export type TaskKind = 'task' | 'summary' | 'milestone'
 export type DependencyType = 'FS' | 'SS' | 'FF' | 'SF'
 export type ConstraintType = 'ASAP' | 'ALAP' | 'SNET' | 'SNLT' | 'FNET' | 'FNLT' | 'MSO' | 'MFO'
 export type LagUnit = 'ms' | 'workingDays'
-export type TimelineUnit = 'day' | 'week' | 'month'
+export type TimelineUnit = 'hour' | 'day' | 'week' | 'month' | 'quarter' | 'year'
 
 export interface GanttProject {
   id: string
@@ -54,6 +54,12 @@ export interface GanttAssignment {
   [key: string]: unknown
 }
 
+export interface TaskSegment {
+  start: number
+  end: number
+  label?: string
+}
+
 export interface GanttTask {
   id: string
   kind: TaskKind
@@ -69,6 +75,7 @@ export interface GanttTask {
   baselineStart?: number
   baselineEnd?: number
   baselines?: GanttBaseline[]
+  segments?: TaskSegment[]
   calendarId?: string
   custom?: Record<string, unknown>
   [key: string]: unknown
@@ -174,6 +181,39 @@ export interface TimelineTick {
   x: number
 }
 
+export interface TimelineHeaderCell {
+  time: number
+  label: string
+  x: number
+  width: number
+}
+
+export interface TimelineHeaderTiers {
+  top: TimelineHeaderCell[]
+  bottom: TimelineHeaderCell[]
+}
+
+export interface GanttMarkerInput {
+  id: string
+  time: number
+  label?: string
+  kind?: string
+}
+
+export interface GanttMarkerLayout {
+  id: string
+  time: number
+  x: number
+  label?: string
+  kind?: string
+}
+
+export interface GanttBarSegmentLayout {
+  x: number
+  width: number
+  label?: string
+}
+
 export interface TimeRange {
   start: number
   end: number
@@ -200,6 +240,7 @@ export interface GanttLayoutOptions {
   expanded?: Set<string>
   criticalTaskIds?: Set<string> | string[]
   criticalDependencyIds?: Set<string> | string[]
+  markers?: GanttMarkerInput[]
 }
 
 export interface GanttRowLayout {
@@ -231,6 +272,7 @@ export interface GanttBarLayout {
   isCritical?: boolean
   baseline?: GanttBarBaseline
   baselines?: GanttNamedBarBaseline[]
+  segments?: GanttBarSegmentLayout[]
   deadlineX?: number
 }
 
@@ -369,6 +411,7 @@ export interface GanttLayout {
   bars: GanttBarLayout[]
   dependencyPaths: GanttDependencyPath[]
   ticks: TimelineTick[]
+  markers: GanttMarkerLayout[]
   visibleTimeRange: TimeRange
   totalWidth: number
   totalHeight: number
@@ -389,8 +432,15 @@ export function generateTimelineTicks(
   scale: TimelineScale,
   origin?: number,
 ): TimelineTick[]
+export function generateHeaderTiers(
+  start: number,
+  end: number,
+  scale: TimelineScale,
+  origin?: number,
+): TimelineHeaderTiers
 
 export function flattenVisibleTasks(tasks: GanttTask[], expanded?: Set<string>): VisibleTaskRow[]
+export function filterTasks(tasks: GanttTask[], predicate: (task: GanttTask) => boolean): GanttTask[]
 export function computeWbsCodes(tasks: GanttTask[]): Record<string, string>
 export function datedTaskRange(document: GanttDocument): TimeRange
 export function layoutGantt(document: GanttDocument, options?: GanttLayoutOptions): GanttLayout

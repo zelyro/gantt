@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Zelyro Gantt — @zelyro/gantt v0.4.0</title>
+  <title>Zelyro Gantt — @zelyro/gantt v0.5.0</title>
   <meta name="description" content="Interactive demo for @zelyro/gantt: framework-agnostic scheduling core, CPM critical path, working calendars, and virtualized layout." />
   <meta name="theme-color" content="#13131b" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
@@ -36,7 +36,7 @@
   <rect x="8.5" y="20.5" width="15" height="3.25" rx="1.625" fill="#A078FF" />
   <path d="M21.85 9.85 10.15 22.15" stroke="url(#z-diag)" stroke-width="3.25" stroke-linecap="round" /></svg>
       <span>zelyro <span class="brand-sep">/</span> gantt</span>
-      <span class="ver mono">v0.4.0</span>
+      <span class="ver mono">v0.5.0</span>
     </a>
 
     <div class="toolbar-group">
@@ -44,6 +44,7 @@
         <button type="button" data-zoom="day" class="active">Day</button>
         <button type="button" data-zoom="week">Week</button>
         <button type="button" data-zoom="month">Month</button>
+        <button type="button" data-zoom="quarter">Quarter</button>
       </div>
 
       <button class="btn btn-primary" id="btnAutoSchedule" type="button" title="Run forward/backward CPM auto-scheduling">
@@ -97,6 +98,9 @@
           <span class="mono" id="treeCount">0</span>
           <button class="btn icon-btn drawer-close" id="btnCloseTree" type="button" aria-label="Close tasks" style="width:24px;height:24px"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg></button>
         </span>
+      </div>
+      <div class="tree-search">
+        <input id="treeFilter" type="search" placeholder="Filter tasks (keeps parents)..." aria-label="Filter tasks" />
       </div>
       <div class="tree-body" id="treeBody"></div>
     </aside>

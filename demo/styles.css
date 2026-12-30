@@ -253,7 +253,7 @@ body {
 .shell {
   flex: 1;
   display: grid;
-  grid-template-columns: 300px minmax(0, 1fr) 320px;
+  grid-template-columns: 318px minmax(0, 1fr) 320px;
   min-height: 0;
   overflow: hidden;
   position: relative;
@@ -286,6 +286,24 @@ body {
   overflow-y: auto;
   overflow-x: hidden;
 }
+.tree-search {
+  flex-shrink: 0;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-lowest);
+}
+.tree-search input {
+  width: 100%;
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-low);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12px;
+  padding: 0 8px;
+}
+.tree-search input::placeholder { color: var(--text-muted); }
 .tree-row {
   height: var(--row-h);
   display: flex;
@@ -643,6 +661,48 @@ body {
   border-color: var(--warning);
   background: var(--warning-soft);
   color: var(--warning);
+}
+.marker-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  border-left: 1.5px solid var(--secondary);
+  opacity: 0.72;
+  pointer-events: none;
+  z-index: 2;
+}
+.marker-tag {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--bg);
+  background: var(--secondary);
+  padding: 2px 5px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+.bar.segmented {
+  background: transparent;
+  border-style: dashed;
+  border-color: rgba(128, 131, 255, 0.42);
+}
+.bar.segmented .bar-progress { display: none; }
+.bar-segment {
+  position: absolute;
+  top: -1px;
+  bottom: -1px;
+  border-radius: 5px;
+  background: rgba(96, 99, 238, 0.36);
+  border: 1px solid rgba(128, 131, 255, 0.72);
+  pointer-events: none;
+}
+.bar.critical .bar-segment {
+  background: rgba(251, 113, 133, 0.3);
+  border-color: var(--critical);
 }
 .deadline-marker {
   position: absolute;

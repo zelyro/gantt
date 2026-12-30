@@ -136,6 +136,26 @@ function validateTasks(tasks) {
         }
       }
     }
+    if (task.segments !== undefined) {
+      if (!Array.isArray(task.segments)) {
+        errors.push(diagnostic('task.segments', 'Task segments must be an array', { taskIds: [task.id] }))
+      } else {
+        let prevEnd = -Infinity
+        for (const seg of task.segments) {
+          if (!seg || typeof seg !== 'object' || !Number.isFinite(seg.start) || seg.start < 0 || !Number.isFinite(seg.end) || seg.end < seg.start) {
+            errors.push(diagnostic('task.segment-range', 'Each segment must have finite non-negative start <= end', { taskIds: [task.id] }))
+            continue
+          }
+          if (seg.start < prevEnd) {
+            errors.push(diagnostic('task.segment-overlap', 'Task segments must be sorted and non-overlapping', { taskIds: [task.id] }))
+          }
+          if ((Number.isFinite(task.start) && seg.start < task.start) || (Number.isFinite(task.end) && seg.end > task.end)) {
+            errors.push(diagnostic('task.segment-bounds', 'Task segments must lie within [task.start, task.end]', { taskIds: [task.id] }))
+          }
+          prevEnd = seg.end
+        }
+      }
+    }
   }
 
   for (const task of tasks) {

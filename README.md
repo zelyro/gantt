@@ -4,9 +4,9 @@ Framework-agnostic Gantt scheduling core for modern web applications.
 
 - **Zero runtime dependencies** — pure ESM, CJS, and TypeScript declarations.
 - **Document & command store** — versioned document validation, atomic `batch` transactions, immutable snapshots, subscriptions, `preview`, `undo`/`redo`, `canUndo`/`canRedo`, `task.move`, resources/assignments commands, and named multi-baseline `captureBaseline`.
-- **Timezone-aware timeline scale** — `day`, `week`, and `month` scales with calendar-accurate `startOf`, `add`, `snap`, `format`, `distanceInPixels`, `timeAtPixels`, and `generateTimelineTicks`.
-- **Virtualized layout & dependency routing** — row virtualization with overscan, summary rollup bars, named baselines & deadline markers, milestone positioning, WBS codes (`computeWbsCodes`), and orthogonal SVG paths for `FS`, `SS`, `FF`, and `SF`.
-- **Auto-scheduling, Resources & CPM** — multi-level calendars (weekends, holidays & date-range exceptions), `workingDays` lag & negative lead time, all 8 constraints (`ASAP`/`ALAP`/`SNET`/`SNLT`/`FNET`/`FNLT`/`MSO`/`MFO`), `manuallyScheduled`, soft `deadline` tracking, multi-baseline variance, resource load & overallocation (`computeResourceLoad`), and `summarizeSchedule`.
+- **Timezone-aware timeline scale** — `hour`, `day`, `week`, `month`, `quarter`, and `year` scales with calendar-accurate math, `generateTimelineTicks`, and `generateHeaderTiers`.
+- **Virtualized layout & dependency routing** — row virtualization with overscan, summary rollup bars, named baselines, deadline markers, split `segments`, vertical reference `markers` (Today), WBS codes (`computeWbsCodes`), ancestor-preserving `filterTasks`, and orthogonal SVG paths for `FS`, `SS`, `FF`, and `SF`.
+- **Auto-scheduling, Resources & Interop** — multi-level calendars (weekends, holidays & date-range exceptions), `workingDays` lag & negative lead time, all 8 constraints, `manuallyScheduled`, `computeResourceLoad`, `summarizeSchedule`, and zero-dependency **`@zelyro/gantt/interop`** subpath (CSV & MS Project XML).
 
 - **Live Demo:** https://zelyro-gantt.pages.dev
 - **Repository:** https://github.com/zelyro/gantt
@@ -81,6 +81,7 @@ npm run build:demo  # Build dist/ and static demo/ bundle with @zelyro/icons SVG
 | [016](./specs/016-constraints-lag-baseline-history.md) | Constraints, Working-Day Lag, Baselines & Store History | `Accepted` |
 | [017](./specs/017-complete-scheduling-wbs.md) | Complete Scheduling Constraints, Lead Time, Deadlines & WBS | `Accepted` |
 | [018](./specs/018-calendars-resources-baselines.md) | Multi-Baselines, Multi-Calendars & Resource Utilization | `Accepted` |
+| [019](./specs/019-scales-segments-interop.md) | Extended Scales, Header Tiers, Segments, Filtering & Interop | `Accepted` |
 
 ## License
 

@@ -1,6 +1,6 @@
 # Zelyro Gantt — Specifications
 
-**Status:** Accepted (v0.4.0)
+**Status:** Accepted (v0.5.0)
 **Package:** `@zelyro/gantt`
 **Demo:** https://zelyro-gantt.pages.dev
 **Methodology:** Spec-driven development
@@ -18,7 +18,7 @@ Implementation starts from an accepted specification. Product and implementation
 | [016](./specs/016-constraints-lag-baseline-history.md) | Constraints, Working-Day Lag, Baselines & Store History | `Accepted` | `ASAP`/`SNET`/`FNLT`/`MSO`/`MFO` constraints, `lagUnit: 'workingDays'`, baseline capture/variance/layout, `canUndo`/`canRedo` |
 | [017](./specs/017-complete-scheduling-wbs.md) | Complete Scheduling Constraints, Lead Time, Deadlines & WBS | `Accepted` | `ALAP`/`SNLT`/`FNET`, `manuallyScheduled`, soft `deadline`, negative lag (lead), `task.move`, `computeWbsCodes` & `summarizeSchedule` |
 | [018](./specs/018-calendars-resources-baselines.md) | Multi-Baselines, Multi-Calendars & Resource Utilization | `Accepted` | Named multi-baselines, per-task calendars with exceptions, resources/assignments & `computeResourceLoad` |
-| [019](./specs/019-scales-segments-interop.md) | Extended Scales, Header Tiers, Segments, Filtering & Interop | `Draft` | `hour`/`quarter`/`year` scales, `generateHeaderTiers`, markers (Today), split tasks, ancestor-preserving filter, CSV/MSPDI XML |
+| [019](./specs/019-scales-segments-interop.md) | Extended Scales, Header Tiers, Segments, Filtering & Interop | `Accepted` | `hour`/`quarter`/`year` scales, `generateHeaderTiers`, markers (Today), split tasks, ancestor-preserving filter, `@zelyro/gantt/interop` CSV/MSPDI XML |
 
 ## Decisions
 
