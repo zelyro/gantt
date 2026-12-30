@@ -7,6 +7,9 @@ import { fileURLToPath } from 'node:url'
 const require = createRequire(import.meta.url)
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const distMjs = path.resolve(root, 'dist/index.mjs')
+const distCtrlMjs = path.resolve(root, 'dist/controller.mjs')
+const distFilterMjs = path.resolve(root, 'dist/filter.mjs')
+const distClassesMjs = path.resolve(root, 'dist/classes.mjs')
 const demoDir = path.resolve(root, 'demo')
 const pkg = JSON.parse(await fs.readFile(path.resolve(root, 'package.json'), 'utf8'))
 
@@ -40,6 +43,7 @@ const iconArrowDown = loadIcon('arrow-down', { size: 13, strokeWidth: 2 })
 const iconArrowLeft = loadIcon('arrow-left', { size: 13, strokeWidth: 2 })
 const iconArrowRight = loadIcon('arrow-right', { size: 13, strokeWidth: 2 })
 const iconUsers = loadIcon('users', { size: 12, strokeWidth: 1.9 })
+const iconFilter = loadIcon('filter', { size: 13, strokeWidth: 1.9 })
 
 const brandMarkInner = `<defs>
     <linearGradient id="z-bg" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
@@ -333,6 +337,7 @@ body {
   display: flex;
   flex-direction: column;
   min-height: 0;
+  position: relative;
 }
 .pane-head {
   flex-shrink: 0;
@@ -371,6 +376,145 @@ body {
   padding: 0 8px;
 }
 .tree-search input::placeholder { color: var(--text-muted); }
+.col-filter-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  position: relative;
+}
+.col-filter-btn:hover { background: var(--surface-high); color: var(--text); }
+.col-filter-btn.active {
+  color: var(--secondary);
+  background: var(--secondary-soft);
+  border-color: rgba(76, 215, 246, 0.35);
+}
+.col-filter-popover {
+  position: absolute;
+  top: calc(var(--header-h) + 2px);
+  left: 8px;
+  right: -46px;
+  z-index: 42;
+  background: var(--surface-low);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  padding: 10px;
+  box-shadow: var(--shadow);
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+}
+.col-filter-popover.open { display: flex; }
+.cf-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.cf-rules { display: flex; flex-direction: column; gap: 6px; max-height: 240px; overflow-y: auto; }
+.cf-rule {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--surface-lowest);
+}
+.cf-rule-top {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 5px;
+  align-items: center;
+}
+.cf-rule-vals {
+  display: flex;
+  gap: 5px;
+}
+.cf-remove-btn {
+  width: 24px;
+  height: 24px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  border-radius: 5px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.cf-remove-btn:hover { color: var(--critical); background: var(--critical-soft); }
+.col-filter-popover select,
+.col-filter-popover input[type="text"],
+.col-filter-popover input[type="number"],
+.col-filter-popover input[type="date"] {
+  width: 100%;
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-low);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 11.5px;
+  padding: 0 6px;
+  min-width: 0;
+}
+.col-filter-popover input:disabled { opacity: 0.45; }
+@media (max-width: 720px) {
+  .col-filter-popover { right: 8px; }
+}
+.col-filter-checks {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.col-filter-checks label {
+  flex-direction: row;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.col-filter-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.active-filter-bar {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--secondary-soft);
+  font-size: 11px;
+  color: var(--secondary);
+}
+.active-filter-bar.show { display: flex; }
+.active-filter-bar button {
+  border: none;
+  background: transparent;
+  color: var(--secondary);
+  cursor: pointer;
+  padding: 2px;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+}
+.active-filter-bar button:hover { background: var(--surface-high); color: var(--text); }
 .tree-row {
   height: var(--row-h);
   display: flex;
@@ -651,7 +795,7 @@ body {
 }
 .bar-label.outside {
   position: absolute;
-  left: calc(100% + 8px);
+  left: calc(100% + 14px);
   padding: 0;
   color: var(--text-secondary);
 }
@@ -665,7 +809,37 @@ body {
   border-radius: 0 6px 6px 0;
   z-index: 4;
 }
+.resize-handle.left {
+  left: -2px;
+  right: auto;
+  border-radius: 6px 0 0 6px;
+}
 .resize-handle:hover { background: rgba(76, 215, 246, 0.55); }
+.link-handle {
+  position: absolute;
+  right: -11px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: var(--bg);
+  border: 1.5px solid var(--secondary);
+  opacity: 0;
+  cursor: crosshair;
+  z-index: 6;
+  transition: opacity 120ms ease, transform 120ms ease;
+}
+.bar:hover .link-handle,
+.bar.selected .link-handle { opacity: 1; }
+.link-handle:hover { transform: translateY(-50%) scale(1.25); background: var(--secondary); }
+.link-ghost {
+  fill: none;
+  stroke: var(--secondary);
+  stroke-width: 2;
+  stroke-dasharray: 4 3;
+}
+.link-ghost.invalid { stroke: var(--critical); }
 .milestone-bar {
   position: absolute;
   width: 16px;
@@ -1174,13 +1348,33 @@ const indexHtml = `<!DOCTYPE html>
     <aside class="tree-pane" id="treePane">
       <div class="pane-head">
         <span>Task Hierarchy (WBS)</span>
-        <span style="display:flex;align-items:center;gap:6px">
-          <span class="mono" id="treeCount">0</span>
+        <span style="display:flex;align-items:center;gap:4px">
+          <button class="col-filter-btn" id="btnColFilter" type="button" title="Column filter (contains, does not contain, ...)" aria-label="Column filter" aria-expanded="false">${iconFilter}</button>
+          <span class="mono" id="treeCount" style="margin:0 2px">0</span>
           <button class="btn icon-btn drawer-close" id="btnCloseTree" type="button" aria-label="Close tasks" style="width:24px;height:24px">${iconX}</button>
         </span>
       </div>
-      <div class="tree-search">
-        <input id="treeFilter" type="search" placeholder="Filter tasks (keeps parents)..." aria-label="Filter tasks" />
+      <form class="col-filter-popover zg-filter-popover" id="colFilterPopover" autocomplete="off">
+        <div class="cf-head-row">
+          <span style="font-weight:600;color:var(--text-secondary)">Filter rules</span>
+          <select id="cfCombinator" style="width:74px;height:24px" aria-label="Rule combinator">
+            <option value="and">AND</option>
+            <option value="or">OR</option>
+          </select>
+        </div>
+        <div class="cf-rules" id="cfRulesHost"></div>
+        <div class="col-filter-checks">
+          <button class="btn btn-xs" id="cfAddRule" type="button">+ Add rule</button>
+          <label><input id="cfKeepParents" type="checkbox" checked /> Keep parents</label>
+        </div>
+        <div class="col-filter-actions">
+          <button class="btn btn-xs" id="cfClear" type="button">Clear</button>
+          <button class="btn btn-xs btn-primary" type="submit">Apply</button>
+        </div>
+      </form>
+      <div class="active-filter-bar" id="activeFilterBar">
+        <span id="activeFilterText" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
+        <button id="btnClearFilterChip" type="button" aria-label="Clear column filter">${iconX}</button>
       </div>
       <div class="tree-body" id="treeBody"></div>
     </aside>
@@ -1265,6 +1459,29 @@ const appJs = `import {
   distanceInPixels,
   captureBaseline,
 } from './gantt.mjs'
+import {
+  createGanttController,
+  getRowAriaProps,
+  getBarAriaProps,
+} from './controller.mjs'
+import {
+  getOperatorsForType,
+  operatorNeedsValue,
+  operatorNeedsSecondValue,
+  hasActiveFilter,
+  filterTree,
+  formatFilterSummary,
+} from './filter.mjs'
+import {
+  GANTT_CLASSES,
+  cx,
+  getRowClassName,
+  getBarClassName,
+  getDependencyClassName,
+  getDeadlineClassName,
+  getConstraintClassName,
+  getFilterButtonClassName,
+} from './classes.mjs'
 
 const DAY = 86_400_000
 const ROW_H = 40
@@ -1380,13 +1597,46 @@ let zoom = 'day'
 let showCritical = true
 let showBaseline = true
 let skipWeekends = true
-let filterQuery = ''
+let filterAst = {
+  combinator: 'and',
+  rules: [{ field: 'name', type: 'text', operator: 'contains', value: '', valueTo: '', caseSensitive: false }],
+}
+let filterKeepParents = true
+let draftFilterAst = structuredClone(filterAst)
 let selectedTaskId = 'core-api'
 let expanded = new Set(['phase-1', 'phase-2', 'phase-3'])
 let dragPreviewState = null
 
 const calendar = () => (skipWeekends ? createWorkingCalendar({ workingDays: [1, 2, 3, 4, 5], timeZone: 'UTC' }) : undefined)
 const getScale = () => createTimelineScale({ ...ZOOM_CONFIG[zoom], timeZone: 'UTC', locale: 'en-US' })
+let controller = null
+let linkGhost = null
+
+function createControllerForStore() {
+  return createGanttController(store, {
+    getScale,
+    getCalendar: calendar,
+    getExpanded: () => expanded,
+    initialSelectedTaskId: selectedTaskId,
+    onToggleExpand: (id, open) => {
+      if (open) expanded.add(id)
+      else expanded.delete(id)
+      renderAll()
+    },
+    onCommit: (res, gesture, command) => {
+      syncUndoButtons()
+      if (!res?.accepted) {
+        showToast(res?.diagnostics?.[0]?.message || 'Action rejected')
+        return
+      }
+      if (gesture?.mode === 'link') showToast('Created dependency link')
+      else if (gesture?.mode === 'move') showToast('Moved task')
+      else if (gesture?.mode === 'resize-start' || gesture?.mode === 'resize-end') showToast('Resized task')
+      else if (command?.type === 'task.move') showToast('Reordered WBS')
+    },
+  })
+}
+controller = createControllerForStore()
 
 function showToast(msg) {
   const el = $('toast')
@@ -1418,6 +1668,41 @@ function commitCommand(command, toastMsg) {
   return true
 }
 
+const FILTER_COLUMNS = [
+  { field: 'name', label: 'Name', type: 'text' },
+  { field: 'wbs', label: 'WBS', type: 'text' },
+  { field: 'kind', label: 'Kind', type: 'enum' },
+  { field: 'constraint', label: 'Constraint', type: 'enum' },
+  { field: 'resource', label: 'Resource', type: 'text' },
+  { field: 'progress', label: 'Progress %', type: 'number' },
+  { field: 'deadline', label: 'Deadline', type: 'date' },
+]
+
+const FILTER_FIELD_LABELS = Object.fromEntries(FILTER_COLUMNS.map((c) => [c.field, c.label]))
+const getColumnType = (field) => FILTER_COLUMNS.find((c) => c.field === field)?.type ?? 'text'
+
+function getTaskFieldValue(task, field, doc, wbsCodes) {
+  switch (field) {
+    case 'wbs':
+      return wbsCodes[task.id] ?? ''
+    case 'kind':
+      return task.kind ?? ''
+    case 'constraint':
+      return task.constraintType ?? ''
+    case 'progress':
+      return Math.round((task.progress ?? 0) * 100)
+    case 'deadline':
+      return Number.isFinite(task.deadline) ? toIso(task.deadline) : ''
+    case 'resource': {
+      const ids = (doc.assignments || []).filter((a) => a.taskId === task.id).map((a) => a.resourceId)
+      return ids.map((id) => (doc.resources || []).find((r) => r.id === id)?.name ?? id).join(', ')
+    }
+    case 'name':
+    default:
+      return task.name ?? ''
+  }
+}
+
 function renderAll() {
   const state = dragPreviewState ?? store.getSnapshot()
   const doc = state.document
@@ -1432,9 +1717,20 @@ function renderAll() {
   const range = { start: rawRange.start - padDays * DAY, end: rawRange.end + padDays * DAY }
   const totalPx = Math.max(840, distanceInPixels(range.start, range.end, scale))
 
-  const visibleTasks = filterQuery.trim()
-    ? filterTasks(doc.tasks, (t) => t.name.toLowerCase().includes(filterQuery.trim().toLowerCase()))
+  const activeFilter = hasActiveFilter(filterAst)
+  const visibleTasks = activeFilter
+    ? filterTree(doc.tasks, filterAst, {
+        keepParents: filterKeepParents,
+        getField: (t, field) => getTaskFieldValue(t, field, doc, wbsCodes),
+      })
     : doc.tasks
+  const btnFilter = $('btnColFilter')
+  btnFilter.className = cx('col-filter-btn', activeFilter && 'active', getFilterButtonClassName(activeFilter))
+  const filterBar = $('activeFilterBar')
+  filterBar.classList.toggle('show', activeFilter)
+  if (activeFilter) {
+    $('activeFilterText').textContent = formatFilterSummary(filterAst, FILTER_FIELD_LABELS)
+  }
   const layoutDoc = visibleTasks === doc.tasks ? doc : { ...doc, tasks: visibleTasks }
 
   const layout = layoutGantt(layoutDoc, {
@@ -1481,20 +1777,21 @@ function renderAll() {
       const toggle = isSummary
         ? '<button class="chevron-btn" type="button" data-toggle="' + esc(task.id) + '" aria-label="Toggle ' + esc(task.name) + '">' + (expanded.has(task.id) ? CHEV_DOWN : CHEV_RIGHT) + '</button>'
         : '<span class="chevron-spacer"></span>'
-      const dotClass = 'kind-dot ' + task.kind + (isCrit ? ' critical' : '')
+      const dotClass = cx('kind-dot', task.kind, isCrit && 'critical', GANTT_CLASSES.dot, isCrit && GANTT_CLASSES.dotCritical)
       const wbs = wbsCodes[task.id] || ''
       const constraintPill = hasConstraint
-        ? '<span class="constraint-pill mono' + (m?.constraintViolated ? ' violated' : '') + '" title="' + esc(task.constraintType + (task.constraintDate ? ' ' + fmtShort(task.constraintDate) : '') + (m?.constraintViolated ? ' (conflict)' : '')) + '">' + esc(task.constraintType) + '</span>'
+        ? '<span class="' + cx('constraint-pill mono', m?.constraintViolated && 'violated', getConstraintClassName(m?.constraintViolated)) + '" title="' + esc(task.constraintType + (task.constraintDate ? ' ' + fmtShort(task.constraintDate) : '') + (m?.constraintViolated ? ' (conflict)' : '')) + '">' + esc(task.constraintType) + '</span>'
         : ''
       const meta = task.kind === 'milestone' ? '◆' : durDays + ' · ' + Math.round((bar?.progress ?? task.progress ?? 0) * 100) + '%'
+      const rowCls = cx('tree-row', isSummary && 'summary', selectedTaskId === task.id && 'selected', getRowClassName(task, { isSelected: selectedTaskId === task.id, isCritical: isCrit }))
       return (
-        '<div class="tree-row ' + (isSummary ? 'summary ' : '') + (selectedTaskId === task.id ? 'selected' : '') + '" data-select="' + esc(task.id) + '" style="padding-left:' + padLeft + 'px">' +
+        '<div class="' + rowCls + '" data-select="' + esc(task.id) + '" style="padding-left:' + padLeft + 'px">' +
           toggle +
           '<span class="' + dotClass + '"></span>' +
-          '<span class="wbs-code mono">' + esc(wbs) + '</span>' +
-          '<span class="row-name" title="' + esc(task.name) + '">' + esc(task.name) + '</span>' +
+          '<span class="wbs-code mono ' + GANTT_CLASSES.cellWbs + '">' + esc(wbs) + '</span>' +
+          '<span class="row-name ' + GANTT_CLASSES.cellName + '" title="' + esc(task.name) + '">' + esc(task.name) + '</span>' +
           constraintPill +
-          '<span class="row-meta mono">' + meta + '</span>' +
+          '<span class="row-meta mono ' + GANTT_CLASSES.cellMeta + '">' + meta + '</span>' +
         '</div>'
       )
     })
@@ -1564,11 +1861,14 @@ function renderAll() {
       const dep = depById.get(p.dependencyId)
       const lagLabel = dep ? fmtLag(dep) : ''
       const tip = p.type + (lagLabel ? ' ' + lagLabel + (dep?.lagUnit === 'workingDays' ? ' (working days)' : ' (elapsed)') : '')
-      const cls = 'dep-path' + (p.isCritical ? ' critical' : '')
+      const cls = cx('dep-path', p.isCritical && 'critical', getDependencyClassName(p))
       const marker = p.isCritical ? 'url(#arrow-crit)' : 'url(#arrow-norm)'
       return '<path class="' + cls + '" d="' + p.d + '" marker-end="' + marker + '"><title>' + esc(tip) + '</title></path>'
     })
     .join('')
+  const svgGhost = linkGhost
+    ? '<line class="link-ghost' + (linkGhost.valid ? '' : ' invalid') + '" x1="' + linkGhost.x1 + '" y1="' + linkGhost.y1 + '" x2="' + linkGhost.x2 + '" y2="' + linkGhost.y2 + '" />'
+    : ''
   const svgHtml =
     '<svg class="dep-svg" width="' + totalPx + '" height="' + layout.totalHeight + '" viewBox="0 0 ' + totalPx + ' ' + Math.max(1, layout.totalHeight) + '">' +
     '<defs>' +
@@ -1576,6 +1876,7 @@ function renderAll() {
       '<marker id="arrow-crit" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1L7 4L0 7Z" fill="var(--critical)"/></marker>' +
     '</defs>' +
     depPathsHtml +
+    svgGhost +
     '</svg>'
 
   // Bars + Baselines
@@ -1591,22 +1892,23 @@ function renderAll() {
       const baselineHtml =
         showBaseline && bar.baseline
           ? bar.kind === 'milestone'
-            ? '<div class="baseline-milestone" style="left:' + bar.baseline.x + 'px;top:' + (bar.y + 18) + 'px" title="Baseline: ' + fmtShort(task.baselineStart) + '"></div>'
-            : '<div class="baseline-bar" style="left:' + bar.baseline.x + 'px;top:' + (bar.y + bar.height + 2) + 'px;width:' + Math.max(6, bar.baseline.width) + 'px" title="Baseline"></div>'
+            ? '<div class="baseline-milestone ' + GANTT_CLASSES.baselineMilestone + '" style="left:' + bar.baseline.x + 'px;top:' + (bar.y + 18) + 'px" title="Baseline: ' + fmtShort(task.baselineStart) + '"></div>'
+            : '<div class="baseline-bar ' + GANTT_CLASSES.baseline + '" style="left:' + bar.baseline.x + 'px;top:' + (bar.y + bar.height + 2) + 'px;width:' + Math.max(6, bar.baseline.width) + 'px" title="Baseline"></div>'
           : ''
       const deadlineHtml = Number.isFinite(bar.deadlineX)
-        ? '<div class="deadline-marker' + (m?.deadlineMissed ? ' missed' : '') + '" style="left:' + bar.deadlineX + 'px;top:' + (bar.y - 2) + 'px;height:' + (bar.height + 6) + 'px" title="Deadline: ' + fmtShort(task.deadline) + (m?.deadlineMissed ? ' (missed!)' : '') + '"></div>'
+        ? '<div class="' + cx('deadline-marker', m?.deadlineMissed && 'missed', getDeadlineClassName(m?.deadlineMissed)) + '" style="left:' + bar.deadlineX + 'px;top:' + (bar.y - 2) + 'px;height:' + (bar.height + 6) + 'px" title="Deadline: ' + fmtShort(task.deadline) + (m?.deadlineMissed ? ' (missed!)' : '') + '"></div>'
         : ''
       if (bar.kind === 'milestone') {
+        const msCls = cx('milestone-bar', isCrit && 'critical', isSel && 'selected', isViolated && 'violated', getBarClassName(bar, { isSelected: isSel, isCritical: isCrit, isViolated }))
         return (
           baselineHtml +
           deadlineHtml +
-          '<div class="milestone-bar' + (isCrit ? ' critical' : '') + (isSel ? ' selected' : '') + (isViolated ? ' violated' : '') + '" data-bar="' + esc(bar.taskId) + '" data-mode="move" style="left:' + bar.x + 'px;top:' + (bar.y + 4) + 'px" title="' + esc(task.name) + ' (' + fmtShort(task.start) + ')' + esc(cTooltip) + '"></div>' +
-          '<span class="milestone-label" style="left:' + (bar.x + 14) + 'px;top:' + (bar.y + 4) + 'px">' + esc(task.name) + (hasConstraint ? ' <span class="constraint-pill mono' + (isViolated ? ' violated' : '') + '">' + esc(task.constraintType) + '</span>' : '') + '</span>'
+          '<div class="' + msCls + '" data-bar="' + esc(bar.taskId) + '" data-mode="move" style="left:' + bar.x + 'px;top:' + (bar.y + 4) + 'px" title="' + esc(task.name) + ' (' + fmtShort(task.start) + ')' + esc(cTooltip) + '"></div>' +
+          '<span class="milestone-label ' + GANTT_CLASSES.milestoneLabel + '" style="left:' + (bar.x + 14) + 'px;top:' + (bar.y + 4) + 'px">' + esc(task.name) + (hasConstraint ? ' <span class="' + cx('constraint-pill mono', isViolated && 'violated', getConstraintClassName(isViolated)) + '">' + esc(task.constraintType) + '</span>' : '') + '</span>'
         )
       }
       const hasSegs = Array.isArray(bar.segments) && bar.segments.length > 0
-      const cls = 'bar ' + bar.kind + (hasSegs ? ' segmented' : '') + (isCrit ? ' critical' : '') + (isSel ? ' selected' : '')
+      const cls = cx('bar', bar.kind, hasSegs && 'segmented', isCrit && 'critical', isSel && 'selected', getBarClassName(bar, { isSelected: isSel, isCritical: isCrit, isViolated }))
       const pct = Math.round((bar.progress ?? 0) * 100)
       const labelHtml =
         (zoom === 'month' || zoom === 'quarter') && bar.width < 60
@@ -1618,16 +1920,21 @@ function renderAll() {
       const pinHtml = hasConstraint
         ? '<span class="bar-constraint' + (isViolated ? ' violated' : '') + '" title="' + esc(task.constraintType + ' ' + fmtShort(task.constraintDate) + (isViolated ? ' (conflict)' : '')) + '">' + (isViolated ? ICON_ALERT : ICON_PIN) + '</span>'
         : ''
-      const handle = bar.kind === 'task' ? '<div class="resize-handle" data-bar="' + esc(bar.taskId) + '" data-mode="resize" title="Drag to resize"></div>' : ''
+      const handleLeft = bar.kind === 'task' ? '<div class="resize-handle left" data-bar="' + esc(bar.taskId) + '" data-mode="resize-start" title="Drag left edge to resize start"></div>' : ''
+      const handleRight = bar.kind === 'task' ? '<div class="resize-handle" data-bar="' + esc(bar.taskId) + '" data-mode="resize-end" title="Drag right edge to resize end"></div>' : ''
+      const linkDot = bar.kind === 'task' ? '<div class="link-handle" data-bar="' + esc(bar.taskId) + '" data-mode="link" title="Drag to link successor task"></div>' : ''
+      const barAria = getBarAriaProps(task, { isSelected: isSel, isCritical: isCrit, startLabel: fmtShort(task.start), endLabel: fmtShort(task.end) })
       return (
         baselineHtml +
         deadlineHtml +
-        '<div class="' + cls + '" data-bar="' + esc(bar.taskId) + '" data-mode="move" style="left:' + bar.x + 'px;top:' + bar.y + 'px;width:' + Math.max(8, bar.width) + 'px;height:' + bar.height + 'px" title="' + esc(task.name) + ' · ' + pct + '%' + esc(cTooltip) + '">' +
+        '<div class="' + cls + '" data-bar="' + esc(bar.taskId) + '" data-mode="move" role="' + esc(barAria.role) + '" aria-label="' + esc(barAria['aria-label']) + '" aria-valuetext="' + esc(barAria['aria-valuetext']) + '" style="left:' + bar.x + 'px;top:' + bar.y + 'px;width:' + Math.max(8, bar.width) + 'px;height:' + bar.height + 'px" title="' + esc(task.name) + ' · ' + pct + '%' + esc(cTooltip) + '">' +
           segsHtml +
           '<div class="bar-progress" style="width:' + pct + '%"></div>' +
           labelHtml +
           pinHtml +
-          handle +
+          handleLeft +
+          handleRight +
+          linkDot +
         '</div>'
       )
     })
@@ -1652,55 +1959,57 @@ function renderAll() {
     }
   })
 
-  // Bind drag & resize on bars
+  // Bind drag, left/right resize, and drag-to-link via headless createGanttController
   canvas.querySelectorAll('[data-bar]').forEach((el) => {
     el.addEventListener('pointerdown', (e) => {
       const taskId = el.dataset.bar
       const mode = el.dataset.mode
-      const task = taskById.get(taskId)
       selectedTaskId = taskId
-      if (!task || task.kind === 'summary') {
+      controller.selectTask(taskId)
+      const started = controller.startGesture({ mode, taskId, clientX: e.clientX, clientY: e.clientY, linkType: 'FS' })
+      if (!started) {
         renderAll()
         return
       }
       e.preventDefault()
       e.stopPropagation()
-      const startX = e.clientX
-      const origStart = task.start
-      const origEnd = task.end
-      const pxPerDay = scale.unit === 'day' ? scale.pixelsPerStep : scale.unit === 'week' ? scale.pixelsPerStep / 7 : scale.pixelsPerStep / 30
-      let latestPatch = null
+
+      const srcBar = barById.get(taskId)
+      const canvasRect = canvas.getBoundingClientRect()
 
       const onMove = (ev) => {
-        const dx = ev.clientX - startX
-        const deltaDays = Math.round(dx / Math.max(1, pxPerDay))
-        if (deltaDays === 0) {
-          dragPreviewState = null
-          latestPatch = null
+        if (mode === 'link') {
+          const hit = document.elementFromPoint(ev.clientX, ev.clientY)?.closest?.('[data-bar]')
+          const targetTaskId = hit ? hit.dataset.bar : null
+          const ctrlState = controller.updateGesture({ clientX: ev.clientX, clientY: ev.clientY, targetTaskId })
+          if (srcBar) {
+            linkGhost = {
+              x1: srcBar.x + srcBar.width,
+              y1: srcBar.y + srcBar.height / 2,
+              x2: ev.clientX - canvasRect.left,
+              y2: ev.clientY - canvasRect.top,
+              valid: !targetTaskId || ctrlState.previewAccepted,
+            }
+          }
           renderAll()
           return
         }
-        const deltaMs = deltaDays * DAY
-        if (mode === 'resize') {
-          const nextEnd = Math.max(origStart + DAY, origEnd + deltaMs)
-          latestPatch = { end: nextEnd }
-        } else {
-          latestPatch = { start: origStart + deltaMs, end: origEnd + deltaMs }
-        }
-        const prev = store.preview({ type: 'task.update', taskId, patch: latestPatch })
-        if (prev.accepted) {
-          dragPreviewState = prev.state
-          renderAll()
-        }
+        const ctrlState = controller.updateGesture({ clientX: ev.clientX, clientY: ev.clientY })
+        dragPreviewState = ctrlState.previewAccepted ? ctrlState.previewState : null
+        renderAll()
       }
 
       const onUp = () => {
         window.removeEventListener('pointermove', onMove)
         window.removeEventListener('pointerup', onUp)
         dragPreviewState = null
-        if (latestPatch) {
-          commitCommand({ type: 'task.update', taskId, patch: latestPatch }, mode === 'resize' ? 'Resized ' + task.name : 'Moved ' + task.name)
+        linkGhost = null
+        const prevCtrl = controller.getState()
+        const res = controller.commitGesture()
+        if (mode === 'link' && prevCtrl.activeGesture?.targetTaskId && !prevCtrl.previewAccepted) {
+          showToast(prevCtrl.previewDiagnostics[0]?.message || 'Cannot link these tasks')
         }
+        if (res?.accepted) syncUndoButtons()
         renderAll()
       }
 
@@ -2005,10 +2314,116 @@ function renderInspector(doc, analysis, resourceLoad, wbsCodes) {
   }
 }
 
-// Tree search filter (ancestor-preserving via filterTasks)
-$('treeFilter').addEventListener('input', (e) => {
-  filterQuery = e.target.value
+// Multi-rule typed AST Column Filter Popover (powered by @zelyro/gantt/filter)
+const filterPop = $('colFilterPopover')
+const rulesHost = $('cfRulesHost')
+const closeFilterPopover = () => {
+  filterPop.classList.remove('open')
+  $('btnColFilter').setAttribute('aria-expanded', 'false')
+}
+function renderFilterRulesDraft() {
+  $('cfCombinator').value = draftFilterAst.combinator
+  $('cfKeepParents').checked = filterKeepParents
+  rulesHost.innerHTML = draftFilterAst.rules
+    .map((rule, idx) => {
+      const ops = getOperatorsForType(rule.type)
+      const needsVal = operatorNeedsValue(rule.operator)
+      const needsVal2 = operatorNeedsSecondValue(rule.operator)
+      const inputType = rule.type === 'number' ? 'number' : rule.type === 'date' ? 'date' : 'text'
+      return (
+        '<div class="cf-rule ' + GANTT_CLASSES.filterRule + '" data-rule-idx="' + idx + '">' +
+          '<div class="cf-rule-top">' +
+            '<select data-cf="field">' +
+              FILTER_COLUMNS.map((col) => '<option value="' + col.field + '"' + (rule.field === col.field ? ' selected' : '') + '>' + esc(col.label) + '</option>').join('') +
+            '</select>' +
+            '<select data-cf="operator">' +
+              ops.map((op) => '<option value="' + op.value + '"' + (rule.operator === op.value ? ' selected' : '') + '>' + esc(op.label) + '</option>').join('') +
+            '</select>' +
+            '<button class="cf-remove-btn" type="button" data-cf-del="' + idx + '" aria-label="Remove rule"' + (draftFilterAst.rules.length <= 1 ? ' disabled style="opacity:0.3"' : '') + '>' + ICON_X + '</button>' +
+          '</div>' +
+          '<div class="cf-rule-vals">' +
+            '<input data-cf="value" type="' + inputType + '" value="' + esc(rule.value ?? '') + '" placeholder="' + (needsVal ? 'Value...' : '—') + '"' + (needsVal ? '' : ' disabled') + ' />' +
+            (needsVal2 ? '<input data-cf="valueTo" type="' + inputType + '" value="' + esc(rule.valueTo ?? '') + '" placeholder="To..." />' : '') +
+          '</div>' +
+        '</div>'
+      )
+    })
+    .join('')
+
+  rulesHost.querySelectorAll('[data-rule-idx]').forEach((card) => {
+    const idx = Number(card.dataset.ruleIdx)
+    const rule = draftFilterAst.rules[idx]
+    card.querySelector('[data-cf="field"]').onchange = (e) => {
+      const nextField = e.target.value
+      const nextType = getColumnType(nextField)
+      const nextOps = getOperatorsForType(nextType)
+      draftFilterAst.rules[idx] = {
+        field: nextField,
+        type: nextType,
+        operator: nextOps[0].value,
+        value: '',
+        valueTo: '',
+        caseSensitive: false,
+      }
+      renderFilterRulesDraft()
+    }
+    card.querySelector('[data-cf="operator"]').onchange = (e) => {
+      rule.operator = e.target.value
+      renderFilterRulesDraft()
+    }
+    const v1 = card.querySelector('[data-cf="value"]')
+    if (v1) v1.oninput = (e) => { rule.value = e.target.value }
+    const v2 = card.querySelector('[data-cf="valueTo"]')
+    if (v2) v2.oninput = (e) => { rule.valueTo = e.target.value }
+  })
+  rulesHost.querySelectorAll('[data-cf-del]').forEach((btn) => {
+    btn.onclick = () => {
+      if (draftFilterAst.rules.length <= 1) return
+      draftFilterAst.rules.splice(Number(btn.dataset.cfDel), 1)
+      renderFilterRulesDraft()
+    }
+  })
+}
+const clearColFilter = () => {
+  filterAst = {
+    combinator: 'and',
+    rules: [{ field: 'name', type: 'text', operator: 'contains', value: '', valueTo: '', caseSensitive: false }],
+  }
+  filterKeepParents = true
+  draftFilterAst = structuredClone(filterAst)
+  closeFilterPopover()
   renderAll()
+}
+$('cfCombinator').onchange = (e) => { draftFilterAst.combinator = e.target.value }
+$('cfAddRule').onclick = () => {
+  draftFilterAst.rules.push({ field: 'progress', type: 'number', operator: 'gte', value: '', valueTo: '', caseSensitive: false })
+  renderFilterRulesDraft()
+}
+$('btnColFilter').onclick = (e) => {
+  e.stopPropagation()
+  const willOpen = !filterPop.classList.contains('open')
+  if (willOpen) {
+    draftFilterAst = structuredClone(filterAst)
+    renderFilterRulesDraft()
+    filterPop.classList.add('open')
+    $('btnColFilter').setAttribute('aria-expanded', 'true')
+  } else {
+    closeFilterPopover()
+  }
+}
+filterPop.onsubmit = (e) => {
+  e.preventDefault()
+  filterAst = structuredClone(draftFilterAst)
+  filterKeepParents = $('cfKeepParents').checked
+  closeFilterPopover()
+  renderAll()
+}
+$('cfClear').onclick = clearColFilter
+$('btnClearFilterChip').onclick = clearColFilter
+document.addEventListener('click', (e) => {
+  if (filterPop.classList.contains('open') && !filterPop.contains(e.target) && e.target !== $('btnColFilter') && !$('btnColFilter').contains(e.target)) {
+    closeFilterPopover()
+  }
 })
 
 // Synchronized scrolling
@@ -2122,6 +2537,7 @@ $('btnReset').onclick = () => {
   store = createGanttStore(createDemoDocument())
   expanded = new Set(['phase-1', 'phase-2', 'phase-3'])
   selectedTaskId = 'core-api'
+  controller = createControllerForStore()
   syncUndoButtons()
   showToast('Demo reset')
   renderAll()
@@ -2190,16 +2606,39 @@ $('btnOpenInspector').onclick = () => {
 $('btnCloseInspector').onclick = closeDrawers
 $('drawerBackdrop').onclick = closeDrawers
 
-// Keyboard shortcuts
+// Keyboard shortcuts (via headless controller)
 window.addEventListener('keydown', (e) => {
+  const inInput = ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)
   if (e.key === 'Escape') {
+    if (filterPop.classList.contains('open')) {
+      closeFilterPopover()
+      return
+    }
+    const ctrlRes = controller.handleKeyDown({ key: 'Escape' })
+    if (ctrlRes.handled) {
+      dragPreviewState = null
+      linkGhost = null
+      renderAll()
+      return
+    }
     modal.classList.remove('open')
     closeDrawers()
+    return
   }
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !['INPUT', 'SELECT'].includes(document.activeElement.tagName)) {
+  if (inInput) return
+  controller.focusTask(selectedTaskId)
+  const res = controller.handleKeyDown({
+    key: e.key,
+    ctrlKey: e.ctrlKey,
+    metaKey: e.metaKey,
+    shiftKey: e.shiftKey,
+    altKey: e.altKey,
+  })
+  if (res.handled) {
     e.preventDefault()
-    if (e.shiftKey) $('btnRedo').click()
-    else $('btnUndo').click()
+    if (res.taskId) selectedTaskId = res.taskId
+    syncUndoButtons()
+    renderAll()
   }
 })
 
@@ -2232,8 +2671,15 @@ const redirects = `/*  /index.html  200\n`
 
 await fs.mkdir(demoDir, { recursive: true })
 const builtCore = await fs.readFile(distMjs, 'utf8')
+const builtCtrlRaw = await fs.readFile(distCtrlMjs, 'utf8')
+const builtCtrl = builtCtrlRaw.replace("'./index.mjs'", "'./gantt.mjs'")
+const builtFilter = await fs.readFile(distFilterMjs, 'utf8')
+const builtClasses = await fs.readFile(distClassesMjs, 'utf8')
 await Promise.all([
   fs.writeFile(path.resolve(demoDir, 'gantt.mjs'), builtCore, 'utf8'),
+  fs.writeFile(path.resolve(demoDir, 'controller.mjs'), builtCtrl, 'utf8'),
+  fs.writeFile(path.resolve(demoDir, 'filter.mjs'), builtFilter, 'utf8'),
+  fs.writeFile(path.resolve(demoDir, 'classes.mjs'), builtClasses, 'utf8'),
   fs.writeFile(path.resolve(demoDir, 'index.html'), indexHtml, 'utf8'),
   fs.writeFile(path.resolve(demoDir, 'styles.css'), stylesCss, 'utf8'),
   fs.writeFile(path.resolve(demoDir, 'app.js'), appJs, 'utf8'),

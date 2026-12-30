@@ -1,0 +1,181 @@
+/* @zelyro/gantt optional theme stylesheet — override CSS custom properties or any .zg-* class */
+:root {
+  --zg-bg: #13131b;
+  --zg-surface-lowest: #0d0d15;
+  --zg-surface-low: #1b1b23;
+  --zg-surface: #1f1f27;
+  --zg-surface-high: #292932;
+  --zg-border: #2c2c38;
+  --zg-border-strong: #464554;
+  --zg-text: #e4e1ed;
+  --zg-text-secondary: #c7c4d7;
+  --zg-text-muted: #908fa0;
+  --zg-primary: #c0c1ff;
+  --zg-primary-solid: #6063ee;
+  --zg-primary-soft: rgba(128, 131, 255, 0.14);
+  --zg-secondary: #4cd7f6;
+  --zg-secondary-soft: rgba(76, 215, 246, 0.12);
+  --zg-tertiary: #d0bcff;
+  --zg-tertiary-soft: rgba(160, 120, 255, 0.14);
+  --zg-critical: #fb7185;
+  --zg-critical-soft: rgba(251, 113, 133, 0.16);
+  --zg-warning: #fbbf24;
+  --zg-warning-soft: rgba(251, 191, 36, 0.16);
+  --zg-success: #34d399;
+  --zg-success-soft: rgba(52, 211, 153, 0.14);
+  --zg-baseline: rgba(144, 143, 160, 0.42);
+  --zg-baseline-border: rgba(199, 196, 215, 0.52);
+  --zg-weekend-bg: rgba(255, 255, 255, 0.025);
+  --zg-grid-line: rgba(199, 196, 215, 0.075);
+  --zg-row-height: 40px;
+  --zg-header-height: 50px;
+  --zg-radius: 6px;
+}
+
+[data-theme="light"] {
+  --zg-bg: #fcf8ff;
+  --zg-surface-lowest: #ffffff;
+  --zg-surface-low: #f5f2fe;
+  --zg-surface: #efecf8;
+  --zg-surface-high: #e6e2f2;
+  --zg-border: #dcd8ea;
+  --zg-border-strong: #c7c4d7;
+  --zg-text: #1b1b23;
+  --zg-text-secondary: #464554;
+  --zg-text-muted: #767586;
+  --zg-primary: #4648d4;
+  --zg-primary-solid: #4648d4;
+  --zg-primary-soft: rgba(70, 72, 212, 0.1);
+  --zg-secondary: #00687a;
+  --zg-secondary-soft: rgba(0, 104, 122, 0.1);
+  --zg-tertiary: #6b38d4;
+  --zg-tertiary-soft: rgba(107, 56, 212, 0.1);
+  --zg-critical: #e11d48;
+  --zg-critical-soft: rgba(225, 29, 72, 0.12);
+  --zg-warning: #b45309;
+  --zg-warning-soft: rgba(217, 119, 6, 0.14);
+  --zg-success: #059669;
+  --zg-success-soft: rgba(5, 150, 105, 0.12);
+  --zg-baseline: rgba(70, 69, 84, 0.24);
+  --zg-baseline-border: rgba(70, 69, 84, 0.48);
+  --zg-weekend-bg: rgba(27, 27, 35, 0.035);
+  --zg-grid-line: rgba(27, 27, 35, 0.075);
+}
+
+.zg-row {
+  height: var(--zg-row-height);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-bottom: 1px solid var(--zg-grid-line);
+  color: var(--zg-text-secondary);
+}
+.zg-row--summary { font-weight: 600; color: var(--zg-text); }
+.zg-row--selected { background: var(--zg-primary-soft); color: var(--zg-text); }
+.zg-row--critical .zg-dot { background: var(--zg-critical); }
+
+.zg-bar {
+  position: absolute;
+  border-radius: var(--zg-radius);
+  background: var(--zg-primary-soft);
+  border: 1px solid var(--zg-primary);
+  display: flex;
+  align-items: center;
+}
+.zg-bar--summary {
+  background: var(--zg-tertiary-soft);
+  border-color: var(--zg-tertiary);
+}
+.zg-bar--critical {
+  background: var(--zg-critical-soft);
+  border-color: var(--zg-critical);
+}
+.zg-bar--milestone {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  transform: translate(-50%, 0) rotate(45deg);
+  border-radius: 3px;
+  background: var(--zg-secondary);
+  border: 2px solid var(--zg-bg);
+}
+.zg-bar--milestone.zg-bar--critical { background: var(--zg-critical); }
+.zg-bar--segmented { background: transparent; border-style: dashed; }
+.zg-bar-progress {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-radius: calc(var(--zg-radius) - 1px);
+  background: var(--zg-primary-solid);
+  opacity: 0.65;
+  pointer-events: none;
+}
+.zg-bar--critical .zg-bar-progress { background: var(--zg-critical); }
+.zg-bar-segment {
+  position: absolute;
+  top: -1px;
+  bottom: -1px;
+  border-radius: calc(var(--zg-radius) - 1px);
+  background: var(--zg-primary-soft);
+  border: 1px solid var(--zg-primary);
+}
+.zg-baseline {
+  position: absolute;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--zg-baseline);
+  border: 1px solid var(--zg-baseline-border);
+  pointer-events: none;
+}
+.zg-baseline--milestone {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  transform: translate(-50%, 0) rotate(45deg);
+  border: 1.5px solid var(--zg-baseline-border);
+  background: transparent;
+  pointer-events: none;
+}
+.zg-deadline {
+  position: absolute;
+  width: 0;
+  border-left: 1.5px dashed var(--zg-secondary);
+  pointer-events: none;
+}
+.zg-deadline--missed { border-left-color: var(--zg-warning); }
+.zg-constraint {
+  font-size: 9px;
+  font-weight: 600;
+  padding: 2px 4px;
+  border-radius: 4px;
+  color: var(--zg-secondary);
+  background: var(--zg-secondary-soft);
+}
+.zg-constraint--violated {
+  color: var(--zg-warning);
+  background: var(--zg-warning-soft);
+}
+.zg-dep-path {
+  fill: none;
+  stroke: var(--zg-text-muted);
+  stroke-width: 1.5;
+  opacity: 0.7;
+}
+.zg-dep-path--critical {
+  stroke: var(--zg-critical);
+  stroke-width: 2;
+  opacity: 0.95;
+}
+.zg-marker {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  border-left: 1.5px solid var(--zg-secondary);
+  pointer-events: none;
+}
+.zg-filter-btn--active {
+  color: var(--zg-secondary);
+  background: var(--zg-secondary-soft);
+}

@@ -1,6 +1,6 @@
 # Zelyro Gantt — Specifications
 
-**Status:** Accepted (v0.5.0)
+**Status:** Accepted (v0.7.0)
 **Package:** `@zelyro/gantt`
 **Demo:** https://zelyro-gantt.pages.dev
 **Methodology:** Spec-driven development
@@ -19,6 +19,8 @@ Implementation starts from an accepted specification. Product and implementation
 | [017](./specs/017-complete-scheduling-wbs.md) | Complete Scheduling Constraints, Lead Time, Deadlines & WBS | `Accepted` | `ALAP`/`SNLT`/`FNET`, `manuallyScheduled`, soft `deadline`, negative lag (lead), `task.move`, `computeWbsCodes` & `summarizeSchedule` |
 | [018](./specs/018-calendars-resources-baselines.md) | Multi-Baselines, Multi-Calendars & Resource Utilization | `Accepted` | Named multi-baselines, per-task calendars with exceptions, resources/assignments & `computeResourceLoad` |
 | [019](./specs/019-scales-segments-interop.md) | Extended Scales, Header Tiers, Segments, Filtering & Interop | `Accepted` | `hour`/`quarter`/`year` scales, `generateHeaderTiers`, markers (Today), split tasks, ancestor-preserving filter, `@zelyro/gantt/interop` CSV/MSPDI XML |
+| [020](./specs/020-gesture-controller.md) | Headless Gesture & Keyboard Controller | `Accepted` | Pure DOM-free move/resize-start/resize-end/drag-to-link state machine, live cycle preview, keyboard WBS shortcuts & ARIA helpers (`@zelyro/gantt/controller`) |
+| [021](./specs/021-styling-classes-and-filter.md) | Styling Class Contract, Theme Tokens & Shared AST Filter | `Accepted` | Semantic `zg-*` classes (`@zelyro/gantt/classes`), optional `styles.css` tokens, and typed `AND`/`OR` filter core (`@zelyro/gantt/filter` matching `@zelyro/filter`) |
 
 ## Decisions
 

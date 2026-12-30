@@ -6,7 +6,7 @@ Framework-agnostic Gantt scheduling core for modern web applications.
 - **Document & command store** — versioned document validation, atomic `batch` transactions, immutable snapshots, subscriptions, `preview`, `undo`/`redo`, `canUndo`/`canRedo`, `task.move`, resources/assignments commands, and named multi-baseline `captureBaseline`.
 - **Timezone-aware timeline scale** — `hour`, `day`, `week`, `month`, `quarter`, and `year` scales with calendar-accurate math, `generateTimelineTicks`, and `generateHeaderTiers`.
 - **Virtualized layout & dependency routing** — row virtualization with overscan, summary rollup bars, named baselines, deadline markers, split `segments`, vertical reference `markers` (Today), WBS codes (`computeWbsCodes`), ancestor-preserving `filterTasks`, and orthogonal SVG paths for `FS`, `SS`, `FF`, and `SF`.
-- **Auto-scheduling, Resources & Interop** — multi-level calendars (weekends, holidays & date-range exceptions), `workingDays` lag & negative lead time, all 8 constraints, `manuallyScheduled`, `computeResourceLoad`, `summarizeSchedule`, and zero-dependency **`@zelyro/gantt/interop`** subpath (CSV & MS Project XML).
+- **Auto-scheduling, Resources & Ecosystem Subpaths** — multi-level calendars (weekends, holidays & date-range exceptions), `workingDays` lag & negative lead time, all 8 constraints, `manuallyScheduled`, `computeResourceLoad`, `summarizeSchedule`, **`@zelyro/gantt/interop`** (CSV & MS Project XML), **`@zelyro/gantt/controller`** (headless gestures & ARIA), **`@zelyro/gantt/filter`** (typed `AND`/`OR` AST filter engine matching `@zelyro/filter`), **`@zelyro/gantt/classes`** (semantic `zg-*` class contract & builders), and optional **`@zelyro/gantt/styles.css`**.
 
 - **Live Demo:** https://zelyro-gantt.pages.dev
 - **Repository:** https://github.com/zelyro/gantt
@@ -82,6 +82,28 @@ npm run build:demo  # Build dist/ and static demo/ bundle with @zelyro/icons SVG
 | [017](./specs/017-complete-scheduling-wbs.md) | Complete Scheduling Constraints, Lead Time, Deadlines & WBS | `Accepted` |
 | [018](./specs/018-calendars-resources-baselines.md) | Multi-Baselines, Multi-Calendars & Resource Utilization | `Accepted` |
 | [019](./specs/019-scales-segments-interop.md) | Extended Scales, Header Tiers, Segments, Filtering & Interop | `Accepted` |
+| [020](./specs/020-gesture-controller.md) | Headless Gesture & Keyboard Controller | `Accepted` |
+| [021](./specs/021-styling-classes-and-filter.md) | Styling Class Contract, Theme Tokens & Shared AST Filter | `Accepted` |
+
+## Subpath Exports & Styling
+
+| Import | Purpose |
+| :--- | :--- |
+| `@zelyro/gantt` | Core store, timeline scale, layout, CPM scheduler, resources, WBS |
+| `@zelyro/gantt/controller` | Headless drag/resize/link state machine, keyboard WBS, ARIA helpers |
+| `@zelyro/gantt/filter` | Typed AST filter (`text`/`number`/`date`/`boolean`/`enum`, `AND`/`OR`/`NOT`, `filterTree`, TanStack adapter) |
+| `@zelyro/gantt/classes` | Semantic `zg-*` class map (`GANTT_CLASSES`), `createGanttClasses(overrides)`, state builders |
+| `@zelyro/gantt/styles.css` | Optional drop-in theme stylesheet with `--zg-*` dark/light CSS variables |
+| `@zelyro/gantt/interop` | CSV, MS Project XML (MSPDI), and `migrateDocument` |
+
+```js
+import '@zelyro/gantt/styles.css'
+import { createGanttClasses, getBarClassName } from '@zelyro/gantt/classes'
+import { filterTree, getOperatorsForType } from '@zelyro/gantt/filter'
+
+const classes = createGanttClasses({ barCritical: 'zg-bar--critical ring-2 ring-rose-500' })
+const cls = getBarClassName(bar, { isSelected: true }, classes)
+```
 
 ## License
 

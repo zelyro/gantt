@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Zelyro Gantt — @zelyro/gantt v0.5.0</title>
+  <title>Zelyro Gantt — @zelyro/gantt v0.7.0</title>
   <meta name="description" content="Interactive demo for @zelyro/gantt: framework-agnostic scheduling core, CPM critical path, working calendars, and virtualized layout." />
   <meta name="theme-color" content="#13131b" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
@@ -36,7 +36,7 @@
   <rect x="8.5" y="20.5" width="15" height="3.25" rx="1.625" fill="#A078FF" />
   <path d="M21.85 9.85 10.15 22.15" stroke="url(#z-diag)" stroke-width="3.25" stroke-linecap="round" /></svg>
       <span>zelyro <span class="brand-sep">/</span> gantt</span>
-      <span class="ver mono">v0.5.0</span>
+      <span class="ver mono">v0.7.0</span>
     </a>
 
     <div class="toolbar-group">
@@ -94,13 +94,33 @@
     <aside class="tree-pane" id="treePane">
       <div class="pane-head">
         <span>Task Hierarchy (WBS)</span>
-        <span style="display:flex;align-items:center;gap:6px">
-          <span class="mono" id="treeCount">0</span>
+        <span style="display:flex;align-items:center;gap:4px">
+          <button class="col-filter-btn" id="btnColFilter" type="button" title="Column filter (contains, does not contain, ...)" aria-label="Column filter" aria-expanded="false"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18l-7 8v6l-4-2v-4L3 5Z" /></svg></button>
+          <span class="mono" id="treeCount" style="margin:0 2px">0</span>
           <button class="btn icon-btn drawer-close" id="btnCloseTree" type="button" aria-label="Close tasks" style="width:24px;height:24px"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg></button>
         </span>
       </div>
-      <div class="tree-search">
-        <input id="treeFilter" type="search" placeholder="Filter tasks (keeps parents)..." aria-label="Filter tasks" />
+      <form class="col-filter-popover zg-filter-popover" id="colFilterPopover" autocomplete="off">
+        <div class="cf-head-row">
+          <span style="font-weight:600;color:var(--text-secondary)">Filter rules</span>
+          <select id="cfCombinator" style="width:74px;height:24px" aria-label="Rule combinator">
+            <option value="and">AND</option>
+            <option value="or">OR</option>
+          </select>
+        </div>
+        <div class="cf-rules" id="cfRulesHost"></div>
+        <div class="col-filter-checks">
+          <button class="btn btn-xs" id="cfAddRule" type="button">+ Add rule</button>
+          <label><input id="cfKeepParents" type="checkbox" checked /> Keep parents</label>
+        </div>
+        <div class="col-filter-actions">
+          <button class="btn btn-xs" id="cfClear" type="button">Clear</button>
+          <button class="btn btn-xs btn-primary" type="submit">Apply</button>
+        </div>
+      </form>
+      <div class="active-filter-bar" id="activeFilterBar">
+        <span id="activeFilterText" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
+        <button id="btnClearFilterChip" type="button" aria-label="Clear column filter"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg></button>
       </div>
       <div class="tree-body" id="treeBody"></div>
     </aside>
