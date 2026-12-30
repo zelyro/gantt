@@ -28,6 +28,9 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
 
+      - name: Install dev dependencies (@zelyro/icons for demo)
+        run: npm ci
+
       - name: Run validate, build, and tests
         run: npm run check
 

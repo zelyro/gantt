@@ -33,7 +33,9 @@ for (const relative of required) {
 const pkg = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8'))
 if (pkg.name !== '@zelyro/gantt') throw new Error('Unexpected package name')
 if (pkg.version !== '0.1.0') throw new Error('Package version must be 0.1.0')
-if (pkg.dependencies || pkg.devDependencies) throw new Error('Core package must have zero dependencies')
+if (pkg.dependencies && Object.keys(pkg.dependencies).length > 0) {
+  throw new Error('Core package must have zero runtime dependencies')
+}
 
 const dts = await readFile(resolve(root, 'src/index.d.ts'), 'utf8')
 const expectedExports = [

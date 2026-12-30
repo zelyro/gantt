@@ -19,10 +19,12 @@ const fmtShort = (epoch) =>
 const esc = (s) =>
   String(s).replace(/[&<>'"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[ch]))
 
-const SUN_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2m-6.4-15.4 1.4 1.4m10 10 1.4 1.4M3 12h2m14 0h2M5.6 18.4 7 17m10-10 1.4-1.4"/></svg>'
-const MOON_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M20.4 14.3A8.5 8.5 0 0 1 9.7 3.6a8.5 8.5 0 1 0 10.7 10.7Z"/></svg>'
-const CHEV_DOWN = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>'
-const CHEV_RIGHT = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>'
+const SUN_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 3v2" /><path d="M12 19v2" /><path d="m5.6 5.6 1.4 1.4" /><path d="m17 17 1.4 1.4" /><path d="M3 12h2" /><path d="M19 12h2" /><path d="m5.6 18.4 1.4-1.4" /><path d="m17 7 1.4-1.4" /></svg>'
+const MOON_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.4 14.3A8.5 8.5 0 0 1 9.7 3.6a8.5 8.5 0 1 0 10.7 10.7Z" /></svg>'
+const CHEV_DOWN = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>'
+const CHEV_RIGHT = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>'
+const ICON_X = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>'
+const ICON_TRASH = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16" /><path d="M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3" /><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12" /><path d="M10 11v6" /><path d="M14 11v6" /></svg>'
 
 const createDemoDocument = () => ({
   schemaVersion: 1,
@@ -399,7 +401,7 @@ function renderInspector(doc, analysis) {
               '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + arrow + esc(peer?.name ?? peerId) + '</span>' +
               '<span style="display:flex;align-items:center;gap:4px">' +
                 '<span class="dep-type mono">' + dep.type + (dep.lag ? '+' + Math.round(dep.lag / DAY) + 'd' : '') + '</span>' +
-                '<button class="dep-del" type="button" data-del-dep="' + esc(dep.id) + '" aria-label="Delete dependency">✕</button>' +
+                '<button class="dep-del" type="button" data-del-dep="' + esc(dep.id) + '" aria-label="Delete dependency">' + ICON_X + '</button>' +
               '</span>' +
             '</div>'
           )
@@ -456,7 +458,7 @@ function renderInspector(doc, analysis) {
         : '') +
     '</div>' +
 
-    '<button class="btn btn-danger" id="btnDeleteTask" type="button">' + (task.kind === 'summary' ? 'Delete Phase & Children' : 'Delete Task') + '</button>'
+    '<button class="btn btn-danger" id="btnDeleteTask" type="button">' + ICON_TRASH + (task.kind === 'summary' ? 'Delete Phase & Children' : 'Delete Task') + '</button>'
 
   $('inspName').onchange = (e) => {
     commitCommand({ type: 'task.update', taskId: task.id, patch: { name: e.target.value.trim() || task.name } }, 'Renamed task')

@@ -24,7 +24,7 @@ Build a zero-dependency interactive web demo powered directly by `@zelyro/gantt`
   - Critical Path toggle displaying `isCritical` highlight + CPM metrics in the Inspector (`Early Start/Finish`, `Late Start/Finish`, `Total Float`, `Free Float`).
   - Right Inspector panel to edit task name, dates, kind, progress, manage dependencies, and delete tasks (with cascade for summaries).
   - Add Task dialog, Undo/Redo (`Ctrl+Z` / `Ctrl+Shift+Z`), Reset Demo, Export JSON, Dark/Light theme toggle (persisted in `localStorage`).
-- Visually consistent with Zelyro design system (`#13131b` / `#fcf8ff`, `#6063ee`, `#4cd7f6`, `#a078ff`, `Hanken Grotesk`, `DM Sans`, `DM Mono`) and `@zelyro/icons` 24×24 outlined stroke style.
+- Uses `@zelyro/icons` (installed as a `devDependency` strictly for `scripts/build-demo.mjs` — core `@zelyro/gantt` keeps zero runtime dependencies) to load official `24×24` outlined SVGs (`zap`, `plus`, `history`, `sun`, `moon`, `chevron-down`, `chevron-right`, `download`, `repeat`, `trash`, `x`).
 - Excluded from npm package tarball (`package.json` `files` remains `["dist", "README.md", "LICENSE"]`).
 
 ## 3. Definition of Done

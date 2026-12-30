@@ -1,11 +1,35 @@
 import fs from 'node:fs/promises'
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+const require = createRequire(import.meta.url)
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const distMjs = path.resolve(root, 'dist/index.mjs')
 const demoDir = path.resolve(root, 'demo')
 const pkg = JSON.parse(await fs.readFile(path.resolve(root, 'package.json'), 'utf8'))
+
+function loadIcon(name, { size = 15, strokeWidth = 1.8, flipX = false } = {}) {
+  const svgPath = require.resolve(`@zelyro/icons/svg/24/outlined/${name}.svg`)
+  const raw = readFileSync(svgPath, 'utf8').trim()
+  const inner = raw.replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '').trim()
+  const style = flipX ? ' style="transform:scaleX(-1)"' : ''
+  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${strokeWidth}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"${style}>${inner}</svg>`
+}
+
+const iconZap = loadIcon('zap', { size: 14, strokeWidth: 1.9 })
+const iconPlus = loadIcon('plus', { size: 14, strokeWidth: 2 })
+const iconUndo = loadIcon('history', { size: 15, strokeWidth: 1.8 })
+const iconRedo = loadIcon('history', { size: 15, strokeWidth: 1.8, flipX: true })
+const iconSun = loadIcon('sun', { size: 15, strokeWidth: 1.8 })
+const iconMoon = loadIcon('moon', { size: 15, strokeWidth: 1.8 })
+const iconChevDown = loadIcon('chevron-down', { size: 13, strokeWidth: 2 })
+const iconChevRight = loadIcon('chevron-right', { size: 13, strokeWidth: 2 })
+const iconX = loadIcon('x', { size: 12, strokeWidth: 2 })
+const iconTrash = loadIcon('trash', { size: 14, strokeWidth: 1.8 })
+const iconDownload = loadIcon('download', { size: 14, strokeWidth: 1.8 })
+const iconRepeat = loadIcon('repeat', { size: 14, strokeWidth: 1.8 })
 
 const brandMarkInner = `<defs>
     <linearGradient id="z-bg" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
@@ -767,7 +791,7 @@ const indexHtml = `<!DOCTYPE html>
       </div>
 
       <button class="btn btn-primary" id="btnAutoSchedule" type="button" title="Run forward/backward CPM auto-scheduling">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2.5 4.5 13H12l-1 8.5 8.5-10.5H12l1-8.5Z"/></svg>
+        ${iconZap}
         Auto-Schedule
       </button>
 
@@ -775,19 +799,19 @@ const indexHtml = `<!DOCTYPE html>
       <button class="btn btn-toggle weekend active" id="btnWeekends" type="button" aria-pressed="true">Skip Weekends</button>
 
       <button class="btn" id="btnAddTask" type="button">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+        ${iconPlus}
         Task
       </button>
 
       <button class="btn icon-btn" id="btnUndo" type="button" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+        ${iconUndo}
       </button>
       <button class="btn icon-btn" id="btnRedo" type="button" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled>
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>
+        ${iconRedo}
       </button>
 
-      <button class="btn" id="btnExport" type="button" title="Export document JSON">Export</button>
-      <button class="btn" id="btnReset" type="button" title="Reset demo data">Reset</button>
+      <button class="btn" id="btnExport" type="button" title="Export document JSON">${iconDownload}Export</button>
+      <button class="btn" id="btnReset" type="button" title="Reset demo data">${iconRepeat}Reset</button>
       <a class="btn icon-btn" href="https://github.com/zelyro/gantt" target="_blank" rel="noreferrer" aria-label="GitHub repository" title="GitHub">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></svg>
       </a>
@@ -892,10 +916,12 @@ const fmtShort = (epoch) =>
 const esc = (s) =>
   String(s).replace(/[&<>'"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[ch]))
 
-const SUN_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2m-6.4-15.4 1.4 1.4m10 10 1.4 1.4M3 12h2m14 0h2M5.6 18.4 7 17m10-10 1.4-1.4"/></svg>'
-const MOON_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M20.4 14.3A8.5 8.5 0 0 1 9.7 3.6a8.5 8.5 0 1 0 10.7 10.7Z"/></svg>'
-const CHEV_DOWN = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>'
-const CHEV_RIGHT = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>'
+const SUN_SVG = '${iconSun}'
+const MOON_SVG = '${iconMoon}'
+const CHEV_DOWN = '${iconChevDown}'
+const CHEV_RIGHT = '${iconChevRight}'
+const ICON_X = '${iconX}'
+const ICON_TRASH = '${iconTrash}'
 
 const createDemoDocument = () => ({
   schemaVersion: 1,
@@ -1272,7 +1298,7 @@ function renderInspector(doc, analysis) {
               '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + arrow + esc(peer?.name ?? peerId) + '</span>' +
               '<span style="display:flex;align-items:center;gap:4px">' +
                 '<span class="dep-type mono">' + dep.type + (dep.lag ? '+' + Math.round(dep.lag / DAY) + 'd' : '') + '</span>' +
-                '<button class="dep-del" type="button" data-del-dep="' + esc(dep.id) + '" aria-label="Delete dependency">✕</button>' +
+                '<button class="dep-del" type="button" data-del-dep="' + esc(dep.id) + '" aria-label="Delete dependency">' + ICON_X + '</button>' +
               '</span>' +
             '</div>'
           )
@@ -1329,7 +1355,7 @@ function renderInspector(doc, analysis) {
         : '') +
     '</div>' +
 
-    '<button class="btn btn-danger" id="btnDeleteTask" type="button">' + (task.kind === 'summary' ? 'Delete Phase & Children' : 'Delete Task') + '</button>'
+    '<button class="btn btn-danger" id="btnDeleteTask" type="button">' + ICON_TRASH + (task.kind === 'summary' ? 'Delete Phase & Children' : 'Delete Task') + '</button>'
 
   $('inspName').onchange = (e) => {
     commitCommand({ type: 'task.update', taskId: task.id, patch: { name: e.target.value.trim() || task.name } }, 'Renamed task')

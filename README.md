@@ -60,13 +60,14 @@ const layout = layoutGantt(store.getSnapshot().document, {
 })
 ```
 
-## Scripts
+## Development & Demo
 
 ```bash
+npm install         # Installs @zelyro/icons (devDependency used by the demo only)
 npm run validate    # Check package contract, specs, workflows, and TypeScript declarations
 npm test            # Build dist/ and run node:test suite
 npm run check       # Run validate + test
-npm run build:demo  # Build dist/ and static demo/ bundle
+npm run build:demo  # Build dist/ and static demo/ bundle with @zelyro/icons SVGs
 ```
 
 ## Specifications
