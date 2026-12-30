@@ -1,0 +1,52 @@
+{
+  "name": "@zelyro/gantt",
+  "version": "0.1.0",
+  "description": "An accessible, framework-agnostic Gantt scheduling core for modern web applications.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.mjs",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.mjs",
+      "require": "./dist/index.cjs"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/zelyro/gantt.git"
+  },
+  "homepage": "https://github.com/zelyro/gantt",
+  "bugs": {
+    "url": "https://github.com/zelyro/gantt/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "validate": "node scripts/validate.mjs",
+    "test": "npm run build && node --test",
+    "check": "npm run validate && npm test"
+  },
+  "keywords": [
+    "gantt",
+    "timeline",
+    "project-management",
+    "scheduler",
+    "typescript",
+    "react",
+    "zelyro"
+  ],
+  "engines": {
+    "node": ">=20"
+  }
+}
