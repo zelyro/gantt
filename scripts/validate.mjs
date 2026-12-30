@@ -45,7 +45,7 @@ for (const relative of required) {
 
 const pkg = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8'))
 if (pkg.name !== '@zelyro/gantt') throw new Error('Unexpected package name')
-if (pkg.version !== '0.7.1') throw new Error('Package version must be 0.7.1')
+if (pkg.version !== '0.7.2') throw new Error('Package version must be 0.7.2')
 const deps = Object.keys(pkg.dependencies ?? {})
 const thirdPartyDeps = deps.filter((name) => !name.startsWith('@zelyro/'))
 if (thirdPartyDeps.length > 0) {

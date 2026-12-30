@@ -1,6 +1,6 @@
 {
   "name": "@zelyro/gantt",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "description": "An accessible, framework-agnostic Gantt scheduling core for modern web applications.",
   "license": "MIT",
   "type": "module",
